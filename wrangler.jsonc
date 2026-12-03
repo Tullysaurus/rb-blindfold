@@ -1,0 +1,10 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "rb-blindfold",
+  "compatibility_date": "2026-12-01",
+  // static export from `next build`
+  "assets": {
+    "directory": "./out",
+    "not_found_handling": "404-page"
+  }
+}

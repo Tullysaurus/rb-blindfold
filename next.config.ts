@@ -1,9 +1,9 @@
 import type { NextConfig } from "next";
 
+// The app runs entirely in the browser (localStorage, no server code), so it is
+// exported as static files and served from Cloudflare as static assets.
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  output: "export",
 };
 
 export default nextConfig;

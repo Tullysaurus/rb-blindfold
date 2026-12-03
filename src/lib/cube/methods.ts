@@ -1,0 +1,238 @@
+import { PIECE_OF, TYPE_OF, samePiece, stickerByName, stickersOfType, type PieceType } from "./model";
+import { algPerm, composePerm, effectKey, invertPerm, type Perm } from "./moves";
+import { NAMED_ALGS, findConjugate, findSetup, lookupEffect, mergeConj, pairEffect } from "./search";
+import { swapPerm } from "./trace";
+
+export type EdgeMethod = "op" | "m2" | "orozco" | "eka" | "3style";
+export type CornerMethod = "op" | "orozco" | "3style";
+export type MethodId = EdgeMethod | CornerMethod;
+
+export interface BufferConfig {
+  buffer: number; // sticker index
+  helper?: number; // sticker index (OP, Orozco, Eka); for M2 derived
+}
+export interface MethodConfig {
+  edgeMethod: EdgeMethod;
+  cornerMethod: CornerMethod;
+  edges: Record<EdgeMethod, BufferConfig>;
+  corners: Record<CornerMethod, BufferConfig>;
+}
+
+export const METHOD_NAMES: Record<string, string> = { op: "Old Pochmann", m2: "M2", orozco: "Orozco", eka: "Eka", "3style": "3-Style" };
+export const METHOD_KIND: Record<MethodId, "target" | "pair"> = { op: "target", m2: "target", orozco: "pair", eka: "pair", "3style": "pair" };
+export const HAS_HELPER: Record<string, boolean> = { op: true, m2: false, orozco: true, eka: true, "3style": false };
+
+export function defaultMethodConfig(): MethodConfig {
+  const s = stickerByName;
+  return {
+    edgeMethod: "op",
+    cornerMethod: "op",
+    edges: {
+      op: { buffer: s("UR"), helper: s("UL") },
+      m2: { buffer: s("DF") },
+      orozco: { buffer: s("UF"), helper: s("UB") },
+      eka: { buffer: s("UF"), helper: s("UR") },
+      "3style": { buffer: s("UF") },
+    },
+    corners: {
+      op: { buffer: s("UBL"), helper: s("RDF") },
+      orozco: { buffer: s("UFR"), helper: s("UBR") },
+      "3style": { buffer: s("UFR") },
+    },
+  };
+}
+
+/** A computed alg: `alg` is fully parseable, `display` may name perms (T, Y*). */
+export interface Alg {
+  alg: string;
+  display: string;
+}
+export class MethodError extends Error {}
+
+// ---------- Old Pochmann ----------
+const T_PERM = "R U R' U' R' F R2 U' R' U' R U R' F'";
+const Y_STAR = "R U' R' U' R U R' F' R U R' U' R' F R";
+const OP_BASE = {
+  edge: { name: "T", alg: T_PERM, a: stickerByName("UR"), b: stickerByName("UL") },
+  corner: { name: "Y*", alg: Y_STAR, a: stickerByName("UBL"), b: stickerByName("RDF") },
+};
+export const PERM_NAMES: Record<string, string> = { T: T_PERM, "Y*": Y_STAR, M2: "M2" };
+
+interface OpSwap { q: string; perm: number[]; side: number[]; display: (setup: string) => string; full: (setup: string) => string }
+const opSwapCache = new Map<string, OpSwap>();
+function opSwap(type: PieceType, buffer: number, helper: number): OpSwap {
+  const k = `${type}${buffer}-${helper}`;
+  const c = opSwapCache.get(k);
+  if (c) return c;
+  const base = OP_BASE[type];
+  if (samePiece(buffer, helper) || TYPE_OF[buffer] !== type || TYPE_OF[helper] !== type)
+    throw new MethodError("Buffer and helper must be different pieces of the right type.");
+  // Q brings buffer to base.a and helper to base.b
+  const q = findSetup({ map: [[buffer, base.a], [helper, base.b]] });
+  if (!q) throw new MethodError(`No setup found to use ${base.name} with this buffer and helper.`);
+  const perm = composePerm(composePerm(Array.from(q.perm), algPerm(base.alg)), Array.from(q.inv));
+  // side effect = everything the swap moves besides buffer & helper pieces
+  const own = new Set([...pieceOfSticker(buffer), ...pieceOfSticker(helper)]);
+  const side: number[] = [];
+  perm.forEach((v, i) => { if (v !== i && !own.has(i)) side.push(i); });
+  const r: OpSwap = {
+    q: q.text,
+    perm,
+    side,
+    display: (setup) => {
+      const s = [setup, q.text].filter(Boolean).join(" ");
+      return s ? `[${s}: ${base.name}]` : base.name;
+    },
+    full: (setup) => {
+      const s = [setup, q.text].filter(Boolean).join(" ");
+      return s ? `[${s}: ${base.alg}]` : base.alg;
+    },
+  };
+  opSwapCache.set(k, r);
+  return r;
+}
+const pieceOfSticker = (i: number) => stickersOfType(TYPE_OF[i] as PieceType).filter((j) => PIECE_OF[j] === PIECE_OF[i]);
+
+const opTargetCache = new Map<string, Alg>();
+export function opTargetAlg(type: PieceType, buffer: number, helper: number, t: number): Alg {
+  const k = `${type}${buffer}-${helper}-${t}`;
+  const c = opTargetCache.get(k);
+  if (c) return c;
+  const sw = opSwap(type, buffer, helper);
+  const fixed = [...pieceOfSticker(buffer), ...sw.side];
+  const s = findSetup({ map: [[t, helper]], fixed });
+  if (!s) throw new MethodError(`No Old Pochmann setup found for this target.`);
+  let r: Alg = { alg: sw.full(s.text), display: sw.display(s.text) };
+  // familiar J-perm cases (same effect, shorter setup), e.g. UB / UF targets with T
+  if (type === "edge" && s.moves.length >= 2) {
+    const j = findConjugate(algPerm(r.alg), [["Ja", NAMED_ALGS.Ja], ["Jb", NAMED_ALGS.Jb]], true, 1.5);
+    if (j) r = j;
+  }
+  opTargetCache.set(k, r);
+  return r;
+}
+/** Side effect (on the other piece type) of one OP swap. */
+export const opSideEffect = (type: PieceType, buffer: number, helper: number) => opSwap(type, buffer, helper).side;
+
+// ---------- M2 ----------
+const M2PERM = algPerm("M2");
+export function m2Helper(buffer: number): number {
+  const h = invertPerm(M2PERM)[buffer]; // where the buffer sticker goes under M2
+  if (h === buffer || TYPE_OF[buffer] !== "edge" || M2PERM[h] === h)
+    throw new MethodError("The M2 buffer must be an edge on the M slice (UF, UB, DF or DB).");
+  return h;
+}
+const m2SetupCache = new Map<string, string | null>();
+/** Setup for a regular M2 target, or null if the target is on the M slice. */
+function m2Setup(buffer: number, t: number): string | null {
+  const k = `${buffer}-${t}`;
+  if (m2SetupCache.has(k)) return m2SetupCache.get(k)!;
+  const h = m2Helper(buffer);
+  const sliceEdges = stickersOfType("edge").filter((i) => M2PERM[i] !== i);
+  if (sliceEdges.includes(t) && !samePiece(t, h)) { m2SetupCache.set(k, null); return null; }
+  const fixed = sliceEdges.filter((i) => !samePiece(i, h));
+  const s = findSetup({ map: [[t, h]], fixed, faceOnly: true });
+  const r = s ? s.text : null;
+  m2SetupCache.set(k, r);
+  return r;
+}
+/**
+ * Alg for the i-th op of an M2 solve whose required effect is `op`.
+ * Regular targets use [setup: M2]; M-slice targets use a commutator followed by M2.
+ */
+export function m2OpAlg(buffer: number, t: number, op: Perm): Alg {
+  const setup = m2Setup(buffer, t);
+  if (setup !== null) {
+    const a = setup ? `[${setup}: M2]` : "M2";
+    if (effectKey(algPerm(a)) === effectKey(op)) return { alg: a, display: a };
+  }
+  const c = composePerm(op, invertPerm(M2PERM));
+  if (effectKey(c) === "") return { alg: "M2", display: "M2" };
+  const comm = lookupEffect(c);
+  if (!comm) throw new MethodError("No M2 alg found for this target.");
+  return { alg: `${comm} M2`, display: `${comm} M2` };
+}
+export const M2_PERM = M2PERM;
+
+// ---------- commutator-based pairs ----------
+const pairCache = new Map<string, Alg | null>();
+/** 3-style pair alg: cycles buffer -> x -> y (or flip/twist if same piece). */
+export function threeStylePair(b: number, x: number, y: number): Alg | null {
+  const k = `3s${b}-${x}-${y}`;
+  if (pairCache.has(k)) return pairCache.get(k)!;
+  const a = lookupEffect(pairEffect(b, x, y));
+  const r = a ? { alg: a, display: a } : null;
+  pairCache.set(k, r);
+  return r;
+}
+export function orozcoPair(b: number, h: number, x: number, y: number): Alg | null {
+  if (samePiece(x, h) || samePiece(y, h) || samePiece(x, y)) return threeStylePair(b, x, y);
+  const f = threeStylePair(b, x, h), g = threeStylePair(b, h, y);
+  if (!f || !g) return threeStylePair(b, x, y);
+  return { alg: `${f.alg} ${g.alg}`, display: `${f.display} · ${g.display}` };
+}
+/** Orozco's per-letter algs: into the helper, and out of the helper. */
+export function orozcoLetter(b: number, h: number, x: number): { into: Alg | null; out: Alg | null } {
+  return { into: threeStylePair(b, x, h), out: threeStylePair(b, h, x) };
+}
+export function ekaPair(b: number, h: number, x: number, y: number): Alg | null {
+  const k = `eka${b}-${h}-${x}-${y}`;
+  if (pairCache.has(k)) return pairCache.get(k)!;
+  let r: Alg | null = null;
+  if (samePiece(x, y)) r = threeStylePair(b, x, y);
+  else if (x === h) r = threeStylePair(b, h, y);
+  else {
+    const fixedB = pieceOfSticker(b);
+    const s = findSetup({
+      map: [[x, h]],
+      fixed: fixedB,
+      accept: (e) => {
+        const yy = e.inv[y]; // where y ends up after the setup
+        return !samePiece(yy, h) && !samePiece(yy, b);
+      },
+    });
+    if (s) {
+      const yy = s.inv[y];
+      const c = threeStylePair(b, h, yy);
+      if (c) {
+        const alg = mergeConj(s.text, c.alg);
+        if (effectKey(algPerm(alg)) === effectKey(pairEffect(b, x, y))) r = { alg, display: alg };
+      }
+    }
+    if (!r) r = threeStylePair(b, x, y);
+  }
+  pairCache.set(k, r);
+  return r;
+}
+
+export function pairAlg(method: MethodId, cfg: BufferConfig, x: number, y: number): Alg | null {
+  switch (method) {
+    case "3style":
+      return threeStylePair(cfg.buffer, x, y);
+    case "orozco":
+      return orozcoPair(cfg.buffer, cfg.helper!, x, y);
+    case "eka":
+      return ekaPair(cfg.buffer, cfg.helper!, x, y);
+    default:
+      return null;
+  }
+}
+
+/** Validate a buffer config; returns an error message or null. */
+export function validateConfig(type: PieceType, method: MethodId, cfg: BufferConfig): string | null {
+  try {
+    if (TYPE_OF[cfg.buffer] !== type) return "Buffer must be a " + type + " sticker.";
+    if (method === "m2") { m2Helper(cfg.buffer); return null; }
+    if (HAS_HELPER[method]) {
+      if (cfg.helper === undefined) return "Pick a helper.";
+      if (TYPE_OF[cfg.helper] !== type) return "Helper must be a " + type + " sticker.";
+      if (samePiece(cfg.buffer, cfg.helper)) return "Buffer and helper must be different pieces.";
+      if (method === "op") opSwap(type, cfg.buffer, cfg.helper);
+    }
+    return null;
+  } catch (e) {
+    return (e as Error).message;
+  }
+}
+
+export { swapPerm };

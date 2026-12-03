@@ -38,8 +38,9 @@ function rot(v: Vec3, n: Vec3): Vec3 {
   return [0, 1, 2].map((i) => -cx[i] + n[i] * d) as Vec3;
 }
 
-type LayerSpec = { axis: Vec3; pred: (p: Vec3) => boolean };
-function layer(base: string): LayerSpec {
+export type LayerSpec = { axis: Vec3; pred: (p: Vec3) => boolean };
+/** Axis (turn is clockwise seen from +axis) and which cubie positions move. */
+export function layer(base: string): LayerSpec {
   const B = base.replace("w", "");
   const wide = base.endsWith("w") || /^[rludfb]$/.test(B);
   const U = B.toUpperCase();

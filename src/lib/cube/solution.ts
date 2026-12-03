@@ -168,13 +168,15 @@ function pieceNeighbors(b: number): number[] {
 
 export interface SolveOptions {
   breakOrder?: number[];
+  /** use this memo instead of the natural trace (must be valid for the state) */
+  memo?: { edges: number[]; corners: number[] };
 }
 
 /** Build the full step-by-step solution for a scrambled state (already in standard orientation). */
 export function buildSolution(state: State, cfg: MethodConfig, opts: SolveOptions = {}): Solution {
   const [em, ecfg] = bufferCfg(cfg, "edge");
   const [cm, ccfg] = bufferCfg(cfg, "corner");
-  const memo = {
+  const memo = opts.memo ?? {
     edges: trace(state, "edge", ecfg.buffer, opts.breakOrder).targets,
     corners: trace(state, "corner", ccfg.buffer, opts.breakOrder).targets,
   };

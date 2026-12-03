@@ -1,5 +1,5 @@
 import { PIECE_OF, TYPE_OF, samePiece, stickerByName, stickersOfType, type PieceType } from "./model";
-import { algPerm, composePerm, effectKey, invertPerm, type Perm } from "./moves";
+import { algPerm, composePerm, effectKey, invertAlgString, invertPerm, moveCount, type Perm } from "./moves";
 import { NAMED_ALGS, findConjugate, findSetup, lookupEffect, mergeConj, pairEffect } from "./search";
 import { swapPerm } from "./trace";
 
@@ -175,10 +175,23 @@ export function m2OpAlg(buffer: number, t: number, op: Perm): Alg {
   }
   const c = composePerm(op, invertPerm(M2PERM));
   if (effectKey(c) === "") return { alg: "M2", display: "M2" };
+  const want = effectKey(op);
+  const k = `${buffer}-${t}-${want}`;
+  const hit = m2SpecialCache.get(k);
+  if (hit) return hit;
+  const cands: Alg[] = [];
+  // a conjugate whose setup may disturb the slice, as long as the whole thing has the right effect
+  const h = m2Helper(buffer);
+  const rel = findSetup({ map: [[t, h]], faceOnly: true, accept: (e) => effectKey(algPerm(`${e.text} M2 ${invertAlgString(e.text)}`)) === want });
+  if (rel) cands.push({ alg: `[${rel.text}: M2]`, display: `[${rel.text}: M2]` });
   const comm = lookupEffect(c);
-  if (!comm) throw new MethodError("No M2 alg found for this target.");
-  return { alg: `${comm} M2`, display: `${comm} M2` };
+  if (comm) cands.push({ alg: `${comm} M2`, display: `${comm} M2` });
+  if (!cands.length) throw new MethodError("No M2 alg found for this target.");
+  cands.sort((a, b) => moveCount(a.alg) - moveCount(b.alg));
+  m2SpecialCache.set(k, cands[0]);
+  return cands[0];
 }
+const m2SpecialCache = new Map<string, Alg>();
 export const M2_PERM = M2PERM;
 
 // ---------- commutator-based pairs ----------

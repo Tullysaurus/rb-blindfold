@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { METHOD_NAMES, type MethodConfig } from "@/lib/cube/methods";
 import type { LetterScheme } from "@/lib/cube/model";
 import type { Solution, Step } from "@/lib/cube/solution";
@@ -26,20 +26,15 @@ function stepTitle(s: Step, scheme: LetterScheme) {
   return `${s.targets.length > 1 ? "Pair" : "Target"} ${l}`;
 }
 
-export default function SolutionPlayer({ solution, scheme, methods, keyboard = true, resetKey }: Props) {
+export default function SolutionPlayer({ solution, scheme, methods, keyboard = true }: Props) {
   const settings = useApp((s) => s.settings);
   const { cube, practice } = settings;
   const stops = useMemo(() => makeStops(solution, practice.stepBy, methods), [solution, practice.stepBy, methods]);
   const [cur, setCur] = useState(0);
   const [anim, setAnim] = useState<CubeAnim | null>(null);
+  const [animN, setAnimN] = useState(0);
   const [hover, setHover] = useState<{ step: number; rect: DOMRect } | null>(null);
   const steps = solution.steps;
-
-  useEffect(() => {
-    setCur(0);
-    setAnim(null);
-    setHover(null);
-  }, [resetKey, stops]);
 
   const done = cur >= stops.length;
   const stop = done ? null : stops[cur];
@@ -50,15 +45,18 @@ export default function SolutionPlayer({ solution, scheme, methods, keyboard = t
     const t = Math.max(0, Math.min(stops.length, to));
     setHover(null);
     if (animate && practice.animate && t === cur + 1 && stop) {
-      setAnim({ key: `adv-${cur}-${Date.now()}`, from: solution.states[stop.start], alg: stopSteps.map((s) => s.alg).join(" "), tps: cube.speed });
+      setAnimN((n) => n + 1);
+      setAnim({ key: `adv-${cur}-${animN}`, from: solution.states[stop.start], alg: stopSteps.map((s) => s.alg).join(" "), tps: cube.speed });
     } else setAnim(null);
     setCur(t);
   };
 
   const goRef = useRef(go);
-  goRef.current = go;
   const curRef = useRef(cur);
-  curRef.current = cur;
+  useLayoutEffect(() => {
+    goRef.current = go;
+    curRef.current = cur;
+  });
   useEffect(() => {
     if (!keyboard) return;
     const onKey = (e: KeyboardEvent) => {
@@ -95,10 +93,9 @@ export default function SolutionPlayer({ solution, scheme, methods, keyboard = t
   };
 
   // chips by phase
-  let offset = 0;
+  const firsts = solution.phases.map((_, pi) => solution.phases.slice(0, pi).reduce((a, p) => a + p.steps.length, 0));
   const phaseCards = solution.phases.map((ph, pi) => {
-    const first = offset;
-    offset += ph.steps.length;
+    const first = firsts[pi];
     const methodName = ph.method === "parity" ? "" : METHOD_NAMES[ph.method];
     const count = ph.kind === "parity" ? `${ph.steps.length} alg${ph.steps.length > 1 ? "s" : ""}` : `${ph.steps.reduce((a, s) => a + s.targets.length, 0)} targets`;
     // visual groups: pair methods = one box per step; target methods = two steps per box

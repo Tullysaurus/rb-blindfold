@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 /** Global keydown handler that ignores typing in form fields. */
 export function useKey(handler: (e: KeyboardEvent) => void, enabled = true) {
   const ref = useRef(handler);
-  ref.current = handler;
+  useLayoutEffect(() => {
+    ref.current = handler;
+  });
   useEffect(() => {
     if (!enabled) return;
     const on = (e: KeyboardEvent) => {

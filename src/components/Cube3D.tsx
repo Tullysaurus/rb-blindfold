@@ -94,12 +94,13 @@ function bestOrientation(items: { n: THREE.Vector3; w: number }[], current: THRE
   if (!items.length) return new THREE.Quaternion();
   let best: { q: THREE.Quaternion; score: number } | null = null;
   const qx = new THREE.Quaternion(), qy = new THREE.Quaternion();
-  const ax = new THREE.Vector3(1, 0, 0), ay = new THREE.Vector3(0, 1, 0);
+  const ay = new THREE.Vector3(0, 1, 0);
+  const ax = new THREE.Vector3().crossVectors(ay, VIEW).normalize(); // camera's horizontal axis
   const v = new THREE.Vector3();
   // visible and facing us scores well; hidden scores badly
   const f = (d: number) => (d > 0.2 ? 0.6 + d : (d - 0.2) * 2);
   for (let yawDeg = -180; yawDeg < 180; yawDeg += 30) {
-    for (const tiltDeg of [-60, -30, 0, 30, 60]) {
+    for (const tiltDeg of [-60, -30, 0, 30]) {
       qy.setFromAxisAngle(ay, (yawDeg * Math.PI) / 180);
       qx.setFromAxisAngle(ax, (tiltDeg * Math.PI) / 180);
       const q = qx.clone().multiply(qy);

@@ -352,7 +352,7 @@ export default function MemorizeView() {
       {phase === "review" && review?.solution && scramble && (
         <>
           <h2 style={{ margin: "8px 0 0", fontSize: 18 }}>Walk through {gaveUp ? "the reference memo" : "your memo"}</h2>
-          <SolutionPlayer solution={review.solution} scheme={scheme} methods={m} resetKey={scramble.key + "-review"} />
+          <SolutionPlayer key={`${scramble.key}-${settings.practice.stepBy}-${JSON.stringify(settings.methods)}`} solution={review.solution} scheme={scheme} methods={m} resetKey={scramble.key + "-review"} />
         </>
       )}
     </PageLayout>

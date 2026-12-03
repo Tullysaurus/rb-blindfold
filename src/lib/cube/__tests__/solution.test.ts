@@ -1,6 +1,4 @@
 import { describe, it, expect } from "vitest";
-import { solved, stickerByName, PIECE_OF, TYPE_OF, piecesOf } from "../model";
-import { applyAlg, applyPerm } from "../moves";
 import { buildSolution } from "../solution";
 import { defaultMethodConfig, type EdgeMethod, type CornerMethod } from "../methods";
 import { randomState } from "../random";

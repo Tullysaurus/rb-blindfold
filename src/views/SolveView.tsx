@@ -24,15 +24,18 @@ export default function SolveView() {
   const solves = useMemo(() => allSolves.filter((s) => s.session === currentSession), [allSolves, currentSession]);
   const stats = useMemo(() => bldStats(solves), [solves]);
 
-  const [ts, setTs] = useState<TState>("idle");
+  const [ts, setTsState] = useState<TState>("idle");
   const [t0, setT0] = useState(0);
   const [t1, setT1] = useState(0);
   const [now, setNow] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
   const holdStart = useRef(0);
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const tsRef = useRef(ts);
-  tsRef.current = ts;
+  const tsRef = useRef<TState>("idle");
+  const setTs = (v: TState) => {
+    tsRef.current = v;
+    setTsState(v);
+  };
 
   useEffect(() => {
     if (ts !== "memo" && ts !== "exec") return;

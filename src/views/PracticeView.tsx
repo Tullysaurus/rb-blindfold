@@ -55,7 +55,7 @@ export default function PracticeView() {
   return (
     <PageLayout sidebar={sidebar} top={<ScrambleBar mode="practice" />}>
       {error && <div className="card" style={{ borderColor: "var(--red)" }}>Couldn&apos;t build a solution: {error}</div>}
-      {solution && scramble && <SolutionPlayer solution={solution} scheme={settings.scheme} methods={settings.methods} resetKey={scramble.key} />}
+      {solution && scramble && <SolutionPlayer key={`${scramble.key}-${settings.practice.stepBy}-${JSON.stringify(settings.methods)}`} solution={solution} scheme={settings.scheme} methods={settings.methods} resetKey={scramble.key} />}
       {!solution && !error && <div className="empty">Generating scramble…</div>}
     </PageLayout>
   );

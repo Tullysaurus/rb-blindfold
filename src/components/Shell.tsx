@@ -6,9 +6,9 @@ import { createContext, use, useEffect, useState, type ReactNode } from "react";
 import { Icons, Kbd } from "./ui";
 
 const TABS: [string, string, () => React.JSX.Element][] = [
-  ["/", "Practice", Icons.Cube],
-  ["/memorize", "Memorize", Icons.Brain],
   ["/solve", "Solve", Icons.Timer],
+  ["/memorize", "Memorize", Icons.Brain],
+  ["/", "Practice", Icons.Cube],
   ["/drill", "Drill", Icons.Target],
   ["/algorithms", "Algorithms", Icons.Book],
 ];
@@ -20,7 +20,11 @@ export function App({ children }: { children: ReactNode }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
   const [help, setHelp] = useState(false);
-  useEffect(() => setOpen(false), [path]);
+  const [lastPath, setLastPath] = useState(path);
+  if (path !== lastPath) {
+    setLastPath(path);
+    setOpen(false);
+  }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;

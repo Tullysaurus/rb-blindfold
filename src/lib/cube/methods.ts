@@ -49,6 +49,27 @@ export interface Alg {
 }
 export class MethodError extends Error {}
 
+// ---------- custom algs ----------
+let CUSTOM: Record<string, string> = {};
+/** Install the user's custom algs (keyed with customKey). Clears caches. */
+export function setCustomAlgs(map: Record<string, string>) {
+  CUSTOM = map;
+  pairCache.clear();
+  opTargetCache.clear();
+}
+export const customKey = (method: MethodId, type: PieceType, cfg: BufferConfig, x: number, y?: number) =>
+  [method, type, cfg.buffer, cfg.helper ?? "-", x, y ?? "-"].join("|");
+function customFor(key: string, want: Perm): Alg | null {
+  const a = CUSTOM[key];
+  if (!a) return null;
+  try {
+    if (effectKey(algPerm(a)) === effectKey(want)) return { alg: a, display: a };
+  } catch {
+    /* invalid custom alg: fall back to default */
+  }
+  return null;
+}
+
 // ---------- Old Pochmann ----------
 const T_PERM = "R U R' U' R' F R2 U' R' U' R U R' F'";
 const Y_STAR = "R U' R' U' R U R' F' R U R' U' R' F R";
@@ -98,6 +119,12 @@ export function opTargetAlg(type: PieceType, buffer: number, helper: number, t: 
   const k = `${type}${buffer}-${helper}-${t}`;
   const c = opTargetCache.get(k);
   if (c) return c;
+  const def = opDefault(type, buffer, helper, t);
+  const r = customFor(customKey("op", type, { buffer, helper }, t), algPerm(def.alg)) ?? def;
+  opTargetCache.set(k, r);
+  return r;
+}
+function opDefault(type: PieceType, buffer: number, helper: number, t: number): Alg {
   const sw = opSwap(type, buffer, helper);
   const fixed = [...pieceOfSticker(buffer), ...sw.side];
   const s = findSetup({ map: [[t, helper]], fixed });
@@ -108,9 +135,9 @@ export function opTargetAlg(type: PieceType, buffer: number, helper: number, t: 
     const j = findConjugate(algPerm(r.alg), [["Ja", NAMED_ALGS.Ja], ["Jb", NAMED_ALGS.Jb]], true, 1.5);
     if (j) r = j;
   }
-  opTargetCache.set(k, r);
   return r;
 }
+export const opDefaultAlg = opDefault;
 /** Side effect (on the other piece type) of one OP swap. */
 export const opSideEffect = (type: PieceType, buffer: number, helper: number) => opSwap(type, buffer, helper).side;
 
@@ -206,6 +233,12 @@ export function ekaPair(b: number, h: number, x: number, y: number): Alg | null 
 }
 
 export function pairAlg(method: MethodId, cfg: BufferConfig, x: number, y: number): Alg | null {
+  const type = TYPE_OF[x] as PieceType;
+  const custom = customFor(customKey(method, type, cfg, x, y), pairEffect(cfg.buffer, x, y));
+  if (custom) return custom;
+  return defaultPairAlg(method, cfg, x, y);
+}
+export function defaultPairAlg(method: MethodId, cfg: BufferConfig, x: number, y: number): Alg | null {
   switch (method) {
     case "3style":
       return threeStylePair(cfg.buffer, x, y);

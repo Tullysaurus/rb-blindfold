@@ -2,7 +2,8 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { METHOD_NAMES, type MethodConfig } from "@/lib/cube/methods";
-import type { LetterScheme } from "@/lib/cube/model";
+import type { LetterScheme, State } from "@/lib/cube/model";
+import { algMoves, applyAlg, invertMove, moveToString, withTriggers, type Move } from "@/lib/cube/moves";
 import type { Solution, Step } from "@/lib/cube/solution";
 import { expanded, highlightFor, makeStops, namedIn, stepLetters, stepNames } from "@/lib/practice";
 import { useApp } from "@/lib/store";
@@ -26,11 +27,38 @@ function stepTitle(s: Step, scheme: LetterScheme) {
   return `${s.targets.length > 1 ? "Pair" : "Target"} ${l}`;
 }
 
-export default function SolutionPlayer({ solution, scheme, methods, keyboard = true }: Props) {
+const safeMoves = (alg: string): Move[] => {
+  try {
+    return algMoves(alg);
+  } catch {
+    return [];
+  }
+};
+
+/** An alg's moves with triggers in parentheses; the move at `at` is marked as next, earlier ones as done. */
+function MoveTokens({ moves, at }: { moves: Move[]; at: number | null }) {
+  const toks = withTriggers(moves.map(moveToString).join(" ")).split(/\s+/).filter(Boolean);
+  if (toks.length !== moves.length || at === null) return <span className="alg-sub">{toks.join(" ")}</span>;
+  return (
+    <span className="alg-sub">
+      {toks.map((t, i) => (
+        <span key={i}>
+          {i > 0 && " "}
+          <span className={i < at ? "mv-done" : i === at ? "mv-next" : undefined}>{t}</span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+export default function SolutionPlayer({ solution, scheme, keyboard = true }: Props) {
   const settings = useApp((s) => s.settings);
   const { cube, practice } = settings;
-  const stops = useMemo(() => makeStops(solution, practice.stepBy, methods), [solution, practice.stepBy, methods]);
+  const stops = useMemo(() => makeStops(solution, practice.stepBy), [solution, practice.stepBy]);
+  const stepMoves = useMemo(() => solution.steps.map((s) => safeMoves(s.alg)), [solution]);
   const [cur, setCur] = useState(0);
+  /** moves of the current stop already played (move-by-move stepping) */
+  const [mv, setMv] = useState(0);
   const [anim, setAnim] = useState<CubeAnim | null>(null);
   const [animN, setAnimN] = useState(0);
   const [hover, setHover] = useState<{ step: number; rect: DOMRect } | null>(null);
@@ -39,33 +67,78 @@ export default function SolutionPlayer({ solution, scheme, methods, keyboard = t
   const done = cur >= stops.length;
   const stop = done ? null : stops[cur];
   const stopSteps = stop ? steps.slice(stop.start, stop.end) : [];
-  const shownState = stop ? solution.states[stop.start] : solution.states[steps.length];
+  const movesOf = (k: number): Move[] => (k < stops.length ? stepMoves.slice(stops[k].start, stops[k].end).flat() : []);
+  const curMoves = movesOf(cur);
+  const startState = stop ? solution.states[stop.start] : solution.states[steps.length];
+  const shownState = useMemo(
+    () => (mv && stop ? applyAlg(solution.states[stop.start], movesOf(cur).slice(0, mv)) : startState),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cur, mv, solution],
+  );
 
+  const playAnim = (from: State, moves: Move[]) => {
+    if (!practice.animate || !moves.length) return setAnim(null);
+    setAnimN((n) => n + 1);
+    setAnim({ key: `adv-${cur}-${mv}-${animN}`, from, alg: moves.map(moveToString).join(" "), tps: cube.speed });
+  };
+
+  /** Jump to a stop (whole target/pair). Animates the rest of the current one when going forward by one. */
   const go = (to: number, animate: boolean) => {
     const t = Math.max(0, Math.min(stops.length, to));
     setHover(null);
-    if (animate && practice.animate && t === cur + 1 && stop) {
-      setAnimN((n) => n + 1);
-      setAnim({ key: `adv-${cur}-${animN}`, from: solution.states[stop.start], alg: stopSteps.map((s) => s.alg).join(" "), tps: cube.speed });
-    } else setAnim(null);
+    if (animate && t === cur + 1 && stop) playAnim(shownState, curMoves.slice(mv));
+    else setAnim(null);
     setCur(t);
+    setMv(0);
+  };
+  /** Back one target/pair: to the start of this one first if part of it was played. */
+  const back = () => (mv ? go(cur, false) : go(cur - 1, false));
+
+  /** One move forward or back. */
+  const moveStep = (dir: 1 | -1) => {
+    setHover(null);
+    if (dir === 1) {
+      if (!stop) return;
+      playAnim(shownState, [curMoves[mv]].filter(Boolean));
+      if (mv + 1 >= curMoves.length) {
+        setCur(cur + 1);
+        setMv(0);
+      } else setMv(mv + 1);
+    } else {
+      if (mv > 0) {
+        playAnim(shownState, [invertMove(curMoves[mv - 1])]);
+        setMv(mv - 1);
+      } else if (cur > 0) {
+        const prev = movesOf(cur - 1);
+        playAnim(shownState, prev.length ? [invertMove(prev[prev.length - 1])] : []);
+        setCur(cur - 1);
+        setMv(Math.max(0, prev.length - 1));
+      }
+    }
   };
 
-  const goRef = useRef(go);
-  const curRef = useRef(cur);
+  const keysRef = useRef({ go, back, moveStep, cur });
   useLayoutEffect(() => {
-    goRef.current = go;
-    curRef.current = cur;
+    keysRef.current = { go, back, moveStep, cur };
   });
   useEffect(() => {
     if (!keyboard) return;
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (t.closest("input, textarea, select")) return;
-      if (e.code === "Space") {
+      if (t.closest("input, textarea, select, [role=radiogroup], [role=dialog]")) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const k = keysRef.current;
+      if (e.code === "Space" || e.key === "Enter") {
         e.preventDefault();
-        goRef.current(curRef.current + (e.shiftKey ? -1 : 1), !e.shiftKey);
-      } else if (e.key === "Escape") goRef.current(0, false);
+        if (e.shiftKey) k.back();
+        else k.go(k.cur + 1, true);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        k.moveStep(1);
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        k.moveStep(-1);
+      } else if (e.key === "Escape") k.go(0, false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -81,6 +154,7 @@ export default function SolutionPlayer({ solution, scheme, methods, keyboard = t
     ? { key: `hover-${hover.step}`, from: solution.states[hover.step], alg: steps[hover.step].alg, tps: cube.previewSpeed, loop: true, delay: cube.hoverDelay }
     : anim;
   const cubeState = hover && practice.hoverPreview ? solution.states[hover.step] : shownState;
+  const hlBase = hover ? solution.states[hover.step] : startState;
   const letters = cube.letters ? scheme : null;
 
   const startHover = (step: number, el: HTMLElement) => {
@@ -98,10 +172,13 @@ export default function SolutionPlayer({ solution, scheme, methods, keyboard = t
     const first = firsts[pi];
     const methodName = ph.method === "parity" ? "" : METHOD_NAMES[ph.method];
     const count = ph.kind === "parity" ? `${ph.steps.length} alg${ph.steps.length > 1 ? "s" : ""}` : `${ph.steps.reduce((a, s) => a + s.targets.length, 0)} targets`;
-    // visual groups: pair methods = one box per step; target methods = two steps per box
+    // visual groups: one box per memo pair
     const groups: number[][] = [];
-    const perBox = ph.steps.every((s) => s.targets.length <= 1) && ph.kind !== "parity" ? 2 : 1;
-    for (let k = 0; k < ph.steps.length; k += perBox) groups.push(Array.from({ length: Math.min(perBox, ph.steps.length - k) }, (_, j) => first + k + j));
+    ph.steps.forEach((s, k) => {
+      const prev = k ? ph.steps[k - 1] : null;
+      if (prev && s.pair !== undefined && prev.pair === s.pair) groups[groups.length - 1].push(first + k);
+      else groups.push([first + k]);
+    });
     return (
       <Card key={pi} title={`${pi + 1} · ${KIND_TITLE[ph.kind]}`} aside={[methodName, count].filter(Boolean).join(" · ")}>
         <div className="pairs">
@@ -185,7 +262,7 @@ export default function SolutionPlayer({ solution, scheme, methods, keyboard = t
           </div>
           {(view === "3d" || view === "both") && (
             <div className="cube-stage">
-              <Cube3D state={cubeState} highlight={highlight} letters={letters} anim={effAnim} autoRotate={cube.autoRotate} />
+              <Cube3D state={cubeState} highlight={highlight} highlightBase={hlBase} letters={letters} anim={effAnim} autoRotate={cube.autoRotate} />
             </div>
           )}
           {(view === "net" || view === "both") && (
@@ -195,13 +272,24 @@ export default function SolutionPlayer({ solution, scheme, methods, keyboard = t
           )}
           {!done && (
             <div className="alg-box">
-              {stopSteps.map((s, k) => (
-                <div key={k} style={{ marginTop: k ? 8 : 0 }}>
-                  <span className="alg-main">{s.display}</span>
-                  <br />
-                  <span className="alg-sub">{expanded(s.alg)}</span>
+              {stopSteps.map((s, k) => {
+                const before = stepMoves.slice(stop!.start, stop!.start + k).reduce((a, m) => a + m.length, 0);
+                const n = stepMoves[stop!.start + k].length;
+                const at = mv < before ? -1 : Math.min(n, mv - before);
+                return (
+                  <div key={k} style={{ marginTop: k ? 8 : 0 }}>
+                    {s.half && <div className="tiny muted" style={{ fontFamily: "var(--font-sans)" }}>{s.half === "first" ? "First in pair" : "Second in pair"}</div>}
+                    <span className="alg-main">{s.display}</span>
+                    <br />
+                    <MoveTokens moves={stepMoves[stop!.start + k]} at={mv ? at : null} />
+                  </div>
+                );
+              })}
+              {curMoves.length > 0 && (
+                <div className="tiny muted" style={{ marginTop: 6, fontFamily: "var(--font-sans)" }}>
+                  Move {mv} of {curMoves.length} · <kbd>←</kbd>/<kbd>→</kbd> one move, <kbd>Enter</kbd> next {practice.stepBy === "pair" ? "pair" : "target"}
                 </div>
-              ))}
+              )}
               {named.length > 0 && (
                 <div className="tiny muted" style={{ marginTop: 6, fontFamily: "var(--font-sans)" }}>
                   {[...new Map(named).entries()].map(([n, a]) => (
@@ -217,14 +305,22 @@ export default function SolutionPlayer({ solution, scheme, methods, keyboard = t
             <div style={{ width: `${stops.length ? (cur / stops.length) * 100 : 100}%` }} />
           </div>
           <div className="spread">
-            <button type="button" className="btn small" onClick={() => go(cur - 1, false)} disabled={cur === 0}>
+            <button type="button" className="btn small" onClick={back} disabled={cur === 0 && mv === 0}>
               <Icons.Left /> Back
             </button>
-            <button type="button" className="btn small ghost" onClick={() => go(0, false)} disabled={cur === 0}>
+            <button type="button" className="btn small ghost" onClick={() => go(0, false)} disabled={cur === 0 && mv === 0}>
               Reset
             </button>
             <button type="button" className="btn small primary" onClick={() => go(cur + 1, true)} disabled={done}>
               Next step <Icons.Right />
+            </button>
+          </div>
+          <div className="spread">
+            <button type="button" className="btn small ghost" onClick={() => moveStep(-1)} disabled={cur === 0 && mv === 0} aria-label="Previous move">
+              <Icons.Left /> Move
+            </button>
+            <button type="button" className="btn small ghost" onClick={() => moveStep(1)} disabled={done} aria-label="Next move">
+              Move <Icons.Right />
             </button>
           </div>
         </Card>

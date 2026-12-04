@@ -127,13 +127,20 @@ const PARITY_BASES: [string, string][] = [
   ["M2", "M2"],
   ["M2 parity", "D' L2 D M2 D' L2 D"],
 ];
-type Base = { name: string; alg: string; perm: number[]; moved: Uint8Array; count: number; pen: number };
-function mkBase(name: string, alg: string, pen: number): Base {
+/** How a named alg is written in displays: a trailing * marks it as a whole alg (T*, Ja*, F*), not a move. */
+export function algLabel(name: string): string {
+  if (name === "M2") return "M2"; // a plain move
+  if (name === "Y") return "Y-PLL*"; // the full Y perm; "Y*" is the OP corner alg
+  if (name === "M2 parity") return "M2-parity*";
+  return name.endsWith("*") ? name : name + "*";
+}
+type Base = { name: string; disp: string; alg: string; perm: number[]; moved: Uint8Array; count: number; pen: number };
+function mkBase(name: string, alg: string, pen: number, disp = algLabel(name)): Base {
   const perm = algPerm(alg);
   const moved = new Uint8Array(54);
   let count = 0;
   perm.forEach((v, i) => { if (v !== i) { moved[i] = 1; count++; } });
-  return { name, alg, perm, moved, count, pen };
+  return { name, disp, alg, perm, moved, count, pen };
 }
 /** PLL-style bases, also with a final AUF. */
 export function expandBases(list: [string, string][]): Base[] {
@@ -141,7 +148,7 @@ export function expandBases(list: [string, string][]): Base[] {
   for (const [name, alg] of list) {
     const pen = BASE_PENALTY[name] ?? 1;
     out.push(mkBase(name, alg, pen));
-    if (PLLS.includes(name)) for (const auf of ["U", "U'", "U2"]) out.push(mkBase(`${name} ${auf}`, `${alg} ${auf}`, pen + 0.4));
+    if (PLLS.includes(name)) for (const auf of ["U", "U'", "U2"]) out.push(mkBase(`${name} ${auf}`, `${alg} ${auf}`, pen + 0.4, `${algLabel(name)} ${auf}`));
   }
   return out;
 }
@@ -150,6 +157,8 @@ function bases() {
   return (BASE_CACHE ??= expandBases(PARITY_BASES));
 }
 export const NAMED_ALGS: Record<string, string> = Object.fromEntries(PARITY_BASES);
+/** Named algs by their display label (T*, Ja*, ...). */
+export const LABELED_ALGS: Record<string, string> = Object.fromEntries(PARITY_BASES.filter(([n]) => n !== "M2").map(([n, a]) => [algLabel(n), a]));
 
 export interface FoundAlg { alg: string; display: string; }
 const conjText = (setup: string, inner: string) => (setup ? `[${setup}: ${inner}]` : inner);
@@ -172,7 +181,7 @@ export function findConjugate(p: Perm, extraBases: [string, string][] = [], only
       if (!ok) continue;
       const q = composePerm(composePerm(Array.from(e.perm), b.perm), Array.from(e.inv));
       if (effectKey(q) === target) {
-        best = { cost: e.cost + pen, r: { alg: conjText(e.text, b.alg), display: conjText(e.text, b.name) } };
+        best = { cost: e.cost + pen, r: { alg: conjText(e.text, b.alg), display: conjText(e.text, b.disp) } };
         break;
       }
     }

@@ -6,7 +6,8 @@ import { PageLayout } from "@/components/Shell";
 import SolutionPlayer from "@/components/SolutionPlayer";
 import { Hr, Kbd, Label, Seg, Toggle } from "@/components/ui";
 import { useKey } from "@/hooks/useKey";
-import { solve } from "@/lib/practice";
+import { METHOD_NAMES } from "@/lib/cube/methods";
+import { solve, targetStepping } from "@/lib/practice";
 import { useScramble } from "@/lib/scramble/client";
 import { useApp } from "@/lib/store";
 
@@ -22,6 +23,8 @@ export default function PracticeView() {
     if (e.key === "n" || e.key === "N") next();
   });
 
+  const noTarget = [...new Set([settings.methods.edgeMethod, settings.methods.cornerMethod])].filter((m) => !targetStepping(m));
+
   const sidebar = (
     <>
       <MethodsBlock />
@@ -33,17 +36,23 @@ export default function PracticeView() {
       <Label>Practice</Label>
       <Seg
         label="Step by"
-        value={settings.practice.stepBy}
+        value={noTarget.length === 2 ? "pair" : settings.practice.stepBy}
         options={[["target", "Target"], ["pair", "Pair"]]}
+        disabled={noTarget.length === 2 ? ["target"] : []}
+        note={noTarget.length ? `${noTarget.map((m) => METHOD_NAMES[m]).join(" and ")} solve${noTarget.length === 1 ? "s" : ""} a whole pair in one alg, so ${noTarget.length === 1 ? "it steps" : "they step"} by pair.` : undefined}
         onChange={(v) => update((s) => void (s.practice.stepBy = v))}
       />
       <Toggle label="Animate each step" hint="Plays the alg when you advance" checked={settings.practice.animate} onChange={(v) => update((s) => void (s.practice.animate = v))} />
       <Toggle label="Hover preview" hint="Hover a letter to play its alg" checked={settings.practice.hoverPreview} onChange={(v) => update((s) => void (s.practice.hoverPreview = v))} />
       <div className="hide-mobile" style={{ marginTop: "auto", display: "grid", gridTemplateColumns: "auto 1fr", gap: "8px 10px", alignItems: "center", fontSize: 13, color: "var(--muted)" }}>
-        <Kbd>Space</Kbd>
-        <span>Next step</span>
-        <Kbd>⇧ Space</Kbd>
-        <span>Previous step</span>
+        <Kbd>Enter</Kbd>
+        <span>Next {settings.practice.stepBy === "pair" || noTarget.length === 2 ? "pair" : "target"} (or Space)</span>
+        <Kbd>⇧ Enter</Kbd>
+        <span>Previous one</span>
+        <Kbd>→</Kbd>
+        <span>Next move</span>
+        <Kbd>←</Kbd>
+        <span>Previous move</span>
         <Kbd>Esc</Kbd>
         <span>Back to scrambled</span>
         <Kbd>N</Kbd>

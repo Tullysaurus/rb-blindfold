@@ -1,8 +1,8 @@
 import type { Highlight } from "./cube/colors";
-import { METHOD_KIND, MethodError, type MethodConfig } from "./cube/methods";
+import { METHOD_KIND, MethodError, type MethodConfig, type MethodId } from "./cube/methods";
 import { STICKERS, TYPE_OF, pieceStickers, stickerName, type LetterScheme, type State } from "./cube/model";
 import { algMoves, algPerm, movesToString, withTriggers } from "./cube/moves";
-import { NAMED_ALGS } from "./cube/search";
+import { LABELED_ALGS } from "./cube/search";
 import { PERM_NAMES } from "./cube/methods";
 import { buildSolution, type Solution, type Step } from "./cube/solution";
 
@@ -47,18 +47,25 @@ export interface Stop {
   end: number; // exclusive
 }
 /** Group steps into the stops Space advances through. */
-export function makeStops(sol: Solution, by: "target" | "pair", methods: MethodConfig): Stop[] {
+export function makeStops(sol: Solution, by: "target" | "pair"): Stop[] {
   const stops: Stop[] = [];
   let i = 0;
   for (const ph of sol.phases) {
     const n = ph.steps.length;
-    const kind = ph.kind === "edge" ? METHOD_KIND[methods.edgeMethod] : ph.kind === "corner" ? METHOD_KIND[methods.cornerMethod] : "pair";
-    const step = by === "pair" && kind === "target" ? 2 : 1;
-    for (let k = 0; k < n; k += step) stops.push({ start: i + k, end: i + Math.min(n, k + step) });
+    for (let k = 0; k < n; ) {
+      let e = k + 1;
+      const p = ph.steps[k].pair;
+      if (by === "pair" && p !== undefined) while (e < n && ph.steps[e].pair === p) e++;
+      stops.push({ start: i + k, end: i + e });
+      k = e;
+    }
     i += n;
   }
   return stops;
 }
+
+/** Methods where every step is a whole pair, so "target by target" isn't possible. */
+export const targetStepping = (m: MethodId) => METHOD_KIND[m] === "target" || m === "orozco";
 
 export const stepLetters = (s: Step, scheme: LetterScheme) => s.targets.map((t) => scheme[t] ?? "?").join("");
 export const stepNames = (s: Step) => s.targets.map(stickerName).join(", ");
@@ -72,13 +79,12 @@ export function expanded(alg: string): string {
   }
 }
 
-/** Named algs (T, Y*, Ja, ...) used inside a display string, with their moves. */
+/** Named algs (T*, Y*, Ja*, ...) used inside a display string, with their moves. */
 export function namedIn(display: string): [string, string][] {
-  const all: Record<string, string> = { ...NAMED_ALGS, ...PERM_NAMES };
+  const all: Record<string, string> = { ...LABELED_ALGS, ...PERM_NAMES };
   const out: [string, string][] = [];
   for (const [name, alg] of Object.entries(all)) {
-    if (name === "M2") continue;
-    const re = new RegExp(`(^|[\\s:\\[])${name.replace(/[*]/g, "\\*")}(?=$|[\\s\\]])`);
+    const re = new RegExp(`(^|[\\s:\\[])${name.replace(/[*-]/g, "\\$&")}(?=$|[\\s\\]])`);
     if (re.test(display)) out.push([name, alg]);
   }
   return out;

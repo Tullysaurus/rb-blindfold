@@ -1,6 +1,6 @@
 import type { Highlight } from "./cube/colors";
 import {
-  M2_PERM, METHOD_KIND, customKey, m2Helper, m2OpAlg, opDefaultAlg, opTargetAlg, orozcoLetter, pairAlg,
+  M2_PERM, METHOD_KIND, customKey, m2Helper, m2OpAlg, opDefaultAlg, opTargetAlg, orozcoHalfKey, orozcoLetter, pairAlg,
   type Alg, type BufferConfig, type MethodConfig, type MethodId,
 } from "./cube/methods";
 import { STICKERS, TYPE_OF, pieceStickers, samePiece, solved, type LetterScheme, type PieceType, type State } from "./cube/model";
@@ -33,7 +33,14 @@ export const validPair = (ctx: Ctx, x: number, y: number) => !samePiece(x, y);
 export interface CaseAlg {
   main: Alg | null;
   /** extra named algs, e.g. Orozco into/out, M2 second-target variant */
-  extra: [string, Alg | null][];
+  extra: Extra[];
+}
+/** An extra alg for a case. With `key`/`want` it can be replaced by the user. */
+export interface Extra {
+  label: string;
+  alg: Alg | null;
+  key?: string;
+  want?: number[];
 }
 
 function m2Ops(b: number, t: number) {
@@ -53,12 +60,19 @@ export function caseAlg(ctx: Ctx, x: number, y?: number): CaseAlg {
     if (method === "m2") {
       const { first, second } = m2Ops(cfg.buffer, x);
       const a = m2OpAlg(cfg.buffer, x, first), b2 = m2OpAlg(cfg.buffer, x, second);
-      return { main: a, extra: a.alg !== b2.alg ? [["As the 2nd letter of a pair", b2]] : [] };
+      return { main: a, extra: a.alg !== b2.alg ? [{ label: "As the 2nd letter of a pair", alg: b2 }] : [] };
     }
     if (y === undefined) {
       if (method === "orozco") {
         const l = orozcoLetter(cfg.buffer, cfg.helper!, x);
-        return { main: null, extra: [["Into helper", l.into], ["Out of helper", l.out]] };
+        const h = cfg.helper!;
+        return {
+          main: null,
+          extra: [
+            { label: "First in pair", alg: l.first, key: orozcoHalfKey(type, cfg, x, "first"), want: pairEffect(cfg.buffer, x, h) },
+            { label: "Second in pair", alg: l.second, key: orozcoHalfKey(type, cfg, x, "second"), want: pairEffect(cfg.buffer, h, x) },
+          ],
+        };
       }
       return { main: null, extra: [] };
     }
@@ -85,23 +99,28 @@ export function caseHighlight(ctx: Ctx, x: number, y?: number): Highlight {
   return { ring, tint: [...tint], focus: ring.slice(1) };
 }
 
-/** Verify a custom alg for a case: returns an error or null. */
-export function verifyCustom(ctx: Ctx, x: number, y: number | undefined, alg: string): string | null {
+/** Check that an alg has exactly the wanted effect: returns an error or null. */
+export function verifyAgainst(alg: string, want: number[]): string | null {
   let p: number[];
   try {
     p = algPerm(alg);
   } catch (e) {
     return (e as Error).message;
   }
+  if (effectKey(p) === effectKey(want)) return null;
+  const moved = identity().filter((i) => p[i] !== i).length;
+  return `This alg doesn't do the right cycle (it moves ${moved} stickers).`;
+}
+
+/** Verify a custom alg for a case: returns an error or null. */
+export function verifyCustom(ctx: Ctx, x: number, y: number | undefined, alg: string): string | null {
   let want: number[];
   if (y !== undefined) want = pairEffect(ctx.cfg.buffer, x, y);
   else if (ctx.method === "op") {
     const def = opDefaultAlg(ctx.type, ctx.cfg.buffer, ctx.cfg.helper!, x);
     want = algPerm(def.alg);
   } else return "Custom algs aren't supported for this method.";
-  if (effectKey(p) === effectKey(want)) return null;
-  const moved = identity().filter((i) => p[i] !== i).length;
-  return `This alg doesn't do the right cycle (it moves ${moved} stickers).`;
+  return verifyAgainst(alg, want);
 }
 
 export const keyFor = (ctx: Ctx) => `${ctx.method}|${ctx.type}|${ctx.cfg.buffer}|${ctx.cfg.helper ?? "-"}`;

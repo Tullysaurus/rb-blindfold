@@ -1,7 +1,7 @@
 import { CENTERS, PIECE_OF, TYPE_OF, isSolved, pieceStickers, samePiece, solved, type PieceType, type State } from "./model";
 import { algPerm, applyPerm, composePerm, effectKey, identity, invertPerm, type Perm } from "./moves";
 import {
-  M2_PERM, METHOD_KIND, MethodError, m2Helper, m2OpAlg, opTargetAlg, pairAlg, threeStylePair,
+  M2_PERM, METHOD_KIND, MethodError, hasCustomPair, m2Helper, m2OpAlg, opTargetAlg, orozcoHalves, pairAlg, threeStylePair,
   type Alg, type BufferConfig, type MethodConfig, type MethodId,
 } from "./methods";
 import { findConjugate, lookupEffect } from "./search";
@@ -15,6 +15,10 @@ export interface Step {
   alg: string; // parseable
   display: string; // bracket notation, may name perms
   title?: string;
+  /** memo pair this step belongs to (steps sharing it form one pair); absent for parity */
+  pair?: number;
+  /** for split pairs: which half of the pair this is */
+  half?: "first" | "second";
 }
 export interface Phase {
   kind: "edge" | "corner" | "parity";
@@ -43,7 +47,7 @@ function methodSteps(type: PieceType, method: MethodId, cfg: BufferConfig, targe
   if (method === "op") {
     for (const t of targets) {
       const a = opTargetAlg(type, b, cfg.helper!, t);
-      steps.push({ kind, targets: [t], buffer: b, alg: a.alg, display: a.display });
+      steps.push({ kind, targets: [t], buffer: b, alg: a.alg, display: a.display, pair: steps.length >> 1 });
     }
     return { steps, leftover: null };
   }
@@ -60,7 +64,7 @@ function methodSteps(type: PieceType, method: MethodId, cfg: BufferConfig, targe
       const next = composePerm(sw, zpow);
       const op = composePerm(invertPerm(prefix), next);
       const a = m2OpAlg(b, t, op);
-      steps.push({ kind, targets: [t], buffer: b, alg: a.alg, display: a.display });
+      steps.push({ kind, targets: [t], buffer: b, alg: a.alg, display: a.display, pair: steps.length >> 1 });
       prefix = next;
     }
     return { steps, leftover: null };
@@ -68,9 +72,19 @@ function methodSteps(type: PieceType, method: MethodId, cfg: BufferConfig, targe
   let i = 0;
   for (; i + 1 < targets.length; i += 2) {
     const [x, y] = [targets[i], targets[i + 1]];
+    const pair = i >> 1;
+    // Orozco pairs are two algs (into the helper, out of it): keep them as two steps
+    if (method === "orozco" && !hasCustomPair(method, type, cfg, x, y)) {
+      const hv = orozcoHalves(b, cfg.helper!, x, y);
+      if (hv) {
+        steps.push({ kind, targets: [x], buffer: b, alg: hv.first.alg, display: hv.first.display, pair, half: "first" });
+        steps.push({ kind, targets: [y], buffer: b, alg: hv.second.alg, display: hv.second.display, pair, half: "second" });
+        continue;
+      }
+    }
     const a = pairAlg(method, cfg, x, y);
     if (!a) throw new MethodError("Missing alg for a pair.");
-    steps.push({ kind, targets: [x, y], buffer: b, alg: a.alg, display: a.display });
+    steps.push({ kind, targets: [x, y], buffer: b, alg: a.alg, display: a.display, pair });
   }
   return { steps, leftover: i < targets.length ? targets[i] : null };
 }

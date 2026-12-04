@@ -78,8 +78,9 @@ export function App({ children }: { children: ReactNode }) {
 
 function ShortcutsModal({ onClose }: { onClose: () => void }) {
   const rows: [string, string, string][] = [
-    ["Practice", "Space", "Next step"],
-    ["Practice", "⇧ Space", "Previous step"],
+    ["Practice", "Enter / Space", "Next target or pair"],
+    ["Practice", "⇧ Enter", "Previous target or pair"],
+    ["Practice", "→ / ←", "Next / previous single move"],
     ["Practice", "Esc", "Back to scrambled"],
     ["Practice / Memorize / Solve", "N", "New scramble"],
     ["Memorize", "Space", "Start the memo timer, then done memorizing"],

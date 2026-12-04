@@ -65,7 +65,7 @@ export default function AlgorithmsView() {
   const allAvgs = useMemo(() => Object.values(drill).map((t) => t.reduce((a, b) => a + b, 0) / t.length), [drill]);
   const [lo, hi] = allAvgs.length ? [Math.min(...allAvgs), Math.max(...allAvgs)] : [0, 1];
 
-  const pass = (k: string) => (filter === "all" ? true : filter === "learned" ? !!learned[k] : filter === "todo" ? !learned[k] : !!custom[k]);
+  const pass = (k: string) => (filter === "all" ? true : filter === "learned" ? !!learned[k] : filter === "todo" ? !learned[k] : !!(custom[k] || custom[k + "|first"] || custom[k + "|second"]));
   const cellStyle = (k: string): React.CSSProperties | undefined => {
     if (colorBy !== "drill") return undefined;
     const a = drillAvg(k);
@@ -241,10 +241,11 @@ export default function AlgorithmsView() {
                       {ca.main ? (
                         <span style={{ color: "var(--accent)" }}>{ca.main.display}</span>
                       ) : (
-                        ca.extra.map(([l, a]) => (
-                          <span key={l} style={{ display: "block" }}>
-                            <span className="muted">{l === "Into helper" ? "in " : "out "}</span>
-                            {a?.display ?? "—"}
+                        ca.extra.map((e) => (
+                          <span key={e.label} style={{ display: "block" }}>
+                            <span className="muted">{e.label === "First in pair" ? "1st " : e.label === "Second in pair" ? "2nd " : ""}</span>
+                            {e.alg?.display ?? "—"}
+                            {e.key && custom[e.key] && <span className="pill" style={{ color: "var(--accent)", marginLeft: 6 }}>mine</span>}
                           </span>
                         ))
                       )}

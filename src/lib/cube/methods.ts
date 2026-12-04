@@ -42,7 +42,7 @@ export function defaultMethodConfig(): MethodConfig {
   };
 }
 
-/** A computed alg: `alg` is fully parseable, `display` may name perms (T, Y*). */
+/** A computed alg: `alg` is fully parseable, `display` may name perms (T*, Y*). */
 export interface Alg {
   alg: string;
   display: string;
@@ -59,6 +59,10 @@ export function setCustomAlgs(map: Record<string, string>) {
 }
 export const customKey = (method: MethodId, type: PieceType, cfg: BufferConfig, x: number, y?: number) =>
   [method, type, cfg.buffer, cfg.helper ?? "-", x, y ?? "-"].join("|");
+/** True if the user saved a (valid) custom alg for this whole pair. */
+export function hasCustomPair(method: MethodId, type: PieceType, cfg: BufferConfig, x: number, y: number): boolean {
+  return !!customFor(customKey(method, type, cfg, x, y), pairEffect(cfg.buffer, x, y));
+}
 function customFor(key: string, want: Perm): Alg | null {
   const a = CUSTOM[key];
   if (!a) return null;
@@ -74,10 +78,10 @@ function customFor(key: string, want: Perm): Alg | null {
 const T_PERM = "R U R' U' R' F R2 U' R' U' R U R' F'";
 const Y_STAR = "R U' R' U' R U R' F' R U R' U' R' F R";
 const OP_BASE = {
-  edge: { name: "T", alg: T_PERM, a: stickerByName("UR"), b: stickerByName("UL") },
+  edge: { name: "T*", alg: T_PERM, a: stickerByName("UR"), b: stickerByName("UL") },
   corner: { name: "Y*", alg: Y_STAR, a: stickerByName("UBL"), b: stickerByName("RDF") },
 };
-export const PERM_NAMES: Record<string, string> = { T: T_PERM, "Y*": Y_STAR, M2: "M2" };
+export const PERM_NAMES: Record<string, string> = { "T*": T_PERM, "Y*": Y_STAR };
 
 interface OpSwap { q: string; perm: number[]; side: number[]; display: (setup: string) => string; full: (setup: string) => string }
 const opSwapCache = new Map<string, OpSwap>();
@@ -205,15 +209,31 @@ export function threeStylePair(b: number, x: number, y: number): Alg | null {
   pairCache.set(k, r);
   return r;
 }
-export function orozcoPair(b: number, h: number, x: number, y: number): Alg | null {
-  if (samePiece(x, h) || samePiece(y, h) || samePiece(x, y)) return threeStylePair(b, x, y);
-  const f = threeStylePair(b, x, h), g = threeStylePair(b, h, y);
-  if (!f || !g) return threeStylePair(b, x, y);
-  return { alg: `${f.alg} ${g.alg}`, display: `${f.display} · ${g.display}` };
+/** Custom-alg key for one half of an Orozco pair (a letter as the 1st or 2nd of a pair). */
+export const orozcoHalfKey = (type: PieceType, cfg: BufferConfig, x: number, half: "first" | "second") =>
+  customKey("orozco", type, cfg, x) + "|" + half;
+
+/** The two halves of an Orozco pair: x into the helper, then the helper out to y. Null if it can't be split. */
+export function orozcoHalves(b: number, h: number, x: number, y: number): { first: Alg; second: Alg } | null {
+  if (samePiece(x, h) || samePiece(y, h) || samePiece(x, y)) return null;
+  const l1 = orozcoLetter(b, h, x), l2 = orozcoLetter(b, h, y);
+  if (!l1.first || !l2.second) return null;
+  return { first: l1.first, second: l2.second };
 }
-/** Orozco's per-letter algs: into the helper, and out of the helper. */
-export function orozcoLetter(b: number, h: number, x: number): { into: Alg | null; out: Alg | null } {
-  return { into: threeStylePair(b, x, h), out: threeStylePair(b, h, x) };
+export function orozcoPair(b: number, h: number, x: number, y: number): Alg | null {
+  const hv = orozcoHalves(b, h, x, y);
+  if (!hv) return threeStylePair(b, x, y);
+  return { alg: `${hv.first.alg} ${hv.second.alg}`, display: `${hv.first.display} · ${hv.second.display}` };
+}
+/** Orozco's per-letter algs: as the first letter of a pair (into the helper) and as the second (out of it). */
+export function orozcoLetter(b: number, h: number, x: number): { first: Alg | null; second: Alg | null } {
+  const type = TYPE_OF[x] as PieceType;
+  const cfg = { buffer: b, helper: h };
+  if (samePiece(x, h)) return { first: null, second: null };
+  return {
+    first: customFor(orozcoHalfKey(type, cfg, x, "first"), pairEffect(b, x, h)) ?? threeStylePair(b, x, h),
+    second: customFor(orozcoHalfKey(type, cfg, x, "second"), pairEffect(b, h, x)) ?? threeStylePair(b, h, x),
+  };
 }
 export function ekaPair(b: number, h: number, x: number, y: number): Alg | null {
   const k = `eka${b}-${h}-${x}-${y}`;

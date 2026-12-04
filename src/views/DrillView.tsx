@@ -138,7 +138,7 @@ export default function DrillView() {
   });
 
   const ca = useMemo(() => (cur ? caseAlg(ctx, cur.x, cur.y) : null), [cur, ctx]);
-  const alg = ca?.main?.alg ?? ca?.extra.find(([, a]) => a)?.[1]?.alg ?? null;
+  const alg = ca?.main?.alg ?? ca?.extra.find((e) => e.alg)?.alg?.alg ?? null;
   const st = useMemo(() => caseState(alg), [alg]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const hl = useMemo(() => (cur ? caseHighlight(ctx, cur.x, cur.y) : null), [cur?.key]);
@@ -243,10 +243,10 @@ export default function DrillView() {
                         <span className="alg-sub">{expanded(ca.main.alg)}</span>
                       </>
                     )}
-                    {ca.extra.map(([l, a]) => (
-                      <div key={l} className="small">
-                        <span className="muted">{l}: </span>
-                        {a?.display ?? "—"}
+                    {ca.extra.map((e) => (
+                      <div key={e.label} className="small">
+                        <span className="muted">{e.label}: </span>
+                        {e.alg?.display ?? "—"}
                       </div>
                     ))}
                   </div>

@@ -21,6 +21,9 @@ interface Props {
   highlight?: Highlight | null;
   letters?: LetterScheme | null;
   anim?: CubeAnim | null;
+  /** The state the highlight positions refer to: the outline follows those pieces as they move.
+   *  Defaults to the animation's start state, else `state`. */
+  highlightBase?: State | null;
   autoRotate?: boolean;
   label?: string;
   className?: string;
@@ -113,11 +116,11 @@ function bestOrientation(items: { n: THREE.Vector3; w: number }[], current: THRE
   return best!.q;
 }
 
-export default function Cube3D({ state, highlight, letters, anim, autoRotate = true, label, className }: Props) {
+export default function Cube3D({ state, highlight, letters, anim, highlightBase, autoRotate = true, label, className }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const api = useRef<{
     setState: (s: State) => void;
-    setDecor: (h: Highlight | null | undefined, l: LetterScheme | null | undefined) => void;
+    setDecor: (h: Highlight | null | undefined, l: LetterScheme | null | undefined, base: State) => void;
     play: (a: CubeAnim) => void;
     stop: () => void;
     orient: (h: Highlight | null | undefined) => void;
@@ -182,15 +185,18 @@ export default function Cube3D({ state, highlight, letters, anim, autoRotate = t
     let shown: State = state;
     let hl: Highlight | null | undefined = null;
     let lt: LetterScheme | null | undefined = null;
+    let hlBase: State = state;
     let dirty = true;
     const redraw = () => {
-      const ring = new Set(hl?.ring ?? []);
-      const tint = new Set(hl?.tint ?? []);
+      // highlight positions -> the pieces (sticker labels) sitting there in the base state
+      const ring = new Set((hl?.ring ?? []).map((i) => hlBase[i]));
+      const tint = new Set((hl?.tint ?? []).map((i) => hlBase[i]));
       for (const s of STICKERS) {
         const t = stickerTex[s.index];
-        const face = STICKERS[shown[s.index]].face;
+        const lab = shown[s.index];
+        const face = STICKERS[lab].face;
         const letter = lt && TYPE_OF[s.index] !== "center" ? lt[s.index] ?? null : null;
-        drawSticker(t.ctx, FACE_COLORS[face], letter, ring.has(s.index), tint.has(s.index) && !ring.has(s.index));
+        drawSticker(t.ctx, FACE_COLORS[face], letter, ring.has(lab), tint.has(lab) && !ring.has(lab));
         t.tex.needsUpdate = true;
       }
       dirty = true;
@@ -331,9 +337,10 @@ export default function Cube3D({ state, highlight, letters, anim, autoRotate = t
         shown = s;
         redraw();
       },
-      setDecor: (h, l) => {
+      setDecor: (h, l, base) => {
         hl = h;
         lt = l;
+        hlBase = base;
         redraw();
       },
       play: (a) => {
@@ -379,9 +386,15 @@ export default function Cube3D({ state, highlight, letters, anim, autoRotate = t
   }, []);
 
   // decorations
+  const base = highlightBase ?? anim?.from ?? state;
+  const baseKey = base.join(",");
+  const baseRef = useRef(base);
   useEffect(() => {
-    api.current?.setDecor(highlight, letters);
-  }, [highlight, letters]);
+    baseRef.current = base;
+  });
+  useEffect(() => {
+    api.current?.setDecor(highlight, letters, baseRef.current);
+  }, [highlight, letters, baseKey]);
 
   // state / animation
   const animKey = anim?.key ?? null;

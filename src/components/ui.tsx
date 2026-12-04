@@ -6,17 +6,18 @@ export const Label = ({ children }: { children: ReactNode }) => <div className="
 export const Hr = () => <hr className="hr" />;
 export const Kbd = ({ children }: { children: ReactNode }) => <kbd className="kbd">{children}</kbd>;
 
-export function Seg<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
+export function Seg<T extends string>({ label, value, options, onChange, disabled, note }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void; disabled?: T[]; note?: React.ReactNode }) {
   return (
     <div className="field">
       <div className="field-label">{label}</div>
       <div className="seg" role="group" aria-label={label} style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
         {options.map(([v, t]) => (
-          <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)}>
+          <button key={v} type="button" aria-pressed={v === value} disabled={disabled?.includes(v)} onClick={() => onChange(v)}>
             {t}
           </button>
         ))}
       </div>
+      {note && <div className="tiny muted" style={{ marginTop: 6 }}>{note}</div>}
     </div>
   );
 }

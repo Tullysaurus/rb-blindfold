@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { caseAlg, caseHighlight, caseKey, caseState, verifyCustom, type Ctx } from "@/lib/cases";
+import { caseAlg, caseHighlight, caseKey, caseState, verifyAgainst, verifyCustom, type Ctx } from "@/lib/cases";
 import { stickerName, type LetterScheme } from "@/lib/cube/model";
 import { moveCount } from "@/lib/cube/moves";
 import { expanded, fmtMs, namedIn } from "@/lib/practice";
@@ -25,20 +25,22 @@ export default function CasePanel({ ctx, x, y, scheme, preview, editable = true 
   const drill = useApp((s) => s.drillTimes);
   const { toggleLearned, setCustomAlg } = useApp.getState();
   const [play, setPlay] = useState(0);
-  const [editing, setEditing] = useState(false);
+  /** null = not editing; "" = the main alg; otherwise an extra's key */
+  const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [letters, setLetters] = useState(true);
 
   const key = caseKey(ctx, x, y);
   const customAlg = custom[key];
+  const halfCustom = ctx.method === "orozco" && y === undefined ? `${custom[key + "|first"] ?? ""}|${custom[key + "|second"] ?? ""}` : "";
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const ca = useMemo(() => caseAlg(ctx, x, y), [key, customAlg]);
+  const ca = useMemo(() => caseAlg(ctx, x, y), [key, customAlg, halfCustom]);
   const view = preview ?? { x, y };
   const vkey = caseKey(ctx, view.x, view.y);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const va = useMemo(() => (preview ? caseAlg(ctx, view.x, view.y) : ca), [vkey, ca]);
-  const vAlg = va.main?.alg ?? va.extra.find(([, a]) => a)?.[1]?.alg ?? null;
+  const vAlg = va.main?.alg ?? va.extra.find((e) => e.alg)?.alg?.alg ?? null;
   const state = useMemo(() => caseState(vAlg), [vAlg]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const hl = useMemo(() => caseHighlight(ctx, view.x, view.y), [vkey]);
@@ -93,14 +95,39 @@ export default function CasePanel({ ctx, x, y, scheme, preview, editable = true 
           </div>
         </div>
       )}
-      {ca.extra.map(([label, a]) => (
-        <div key={label} className="alg-box">
-          <div className="tiny muted" style={{ fontFamily: "var(--font-sans)" }}>{label}</div>
-          {a ? (
+      {ca.extra.map((e) => (
+        <div key={e.label} className="alg-box">
+          <div className="tiny muted spread" style={{ fontFamily: "var(--font-sans)" }}>
+            <span>
+              {e.label}
+              {e.key && custom[e.key] ? " · your custom alg" : ""}
+            </span>
+            {editable && e.key && e.want && editing === null && (
+              <span className="row" style={{ gap: 4 }}>
+                <button
+                  type="button"
+                  className="btn small ghost"
+                  onClick={() => {
+                    setDraft(custom[e.key!] ?? e.alg?.alg ?? "");
+                    setErr(null);
+                    setEditing(e.key!);
+                  }}
+                >
+                  {custom[e.key] ? "Edit" : "Use my own"}
+                </button>
+                {custom[e.key] && (
+                  <button type="button" className="btn small ghost danger" onClick={() => setCustomAlg(e.key!, null)}>
+                    Reset
+                  </button>
+                )}
+              </span>
+            )}
+          </div>
+          {e.alg ? (
             <>
-              <span className="alg-main">{a.display}</span>
+              <span className="alg-main">{e.alg.display}</span>
               <br />
-              <span className="alg-sub">{expanded(a.alg)}</span>
+              <span className="alg-sub">{expanded(e.alg.alg)}</span>
             </>
           ) : (
             <span className="muted">Not needed</span>
@@ -114,14 +141,15 @@ export default function CasePanel({ ctx, x, y, scheme, preview, editable = true 
           Drill average <span className="mono" style={{ color: "var(--text)" }}>{fmtMs(times.reduce((a, b) => a + b, 0) / times.length)}</span> over {times.length}
         </div>
       )}
-      {canCustom && !editing && (
+      {canCustom && editing === null && (
         <div className="row">
           <button
             type="button"
             className="btn small"
             onClick={() => {
               setDraft(custom[key] ?? ca.main?.alg ?? "");
-              setEditing(true);
+              setErr(null);
+              setEditing("");
             }}
           >
             {custom[key] ? "Edit your alg" : "Use my own alg"}
@@ -133,10 +161,10 @@ export default function CasePanel({ ctx, x, y, scheme, preview, editable = true 
           )}
         </div>
       )}
-      {editing && (
+      {editing !== null && (
         <div className="stack">
           <label className="small muted" htmlFor="custom-alg">
-            Your alg. Commutator <span className="mono">[A, B]</span> and conjugate <span className="mono">[A: B]</span> notation work.
+            {editing ? `${ca.extra.find((v) => v.key === editing)?.label}: your alg.` : "Your alg."} Commutator <span className="mono">[A, B]</span> and conjugate <span className="mono">[A: B]</span> notation work.
           </label>
           <textarea
             id="custom-alg"
@@ -155,17 +183,18 @@ export default function CasePanel({ ctx, x, y, scheme, preview, editable = true 
               type="button"
               className="btn small primary"
               onClick={() => {
-                const e = verifyCustom(ctx, x, y, draft);
+                const ex = editing ? ca.extra.find((v) => v.key === editing) : undefined;
+                const e = ex?.want ? verifyAgainst(draft, ex.want) : verifyCustom(ctx, x, y, draft);
                 if (e) setErr(e);
                 else {
-                  setCustomAlg(key, draft.trim());
-                  setEditing(false);
+                  setCustomAlg(editing || key, draft.trim());
+                  setEditing(null);
                 }
               }}
             >
               <Icons.Check /> Verify and save
             </button>
-            <button type="button" className="btn small ghost" onClick={() => setEditing(false)}>
+            <button type="button" className="btn small ghost" onClick={() => setEditing(null)}>
               Cancel
             </button>
           </div>

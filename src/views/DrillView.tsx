@@ -110,10 +110,24 @@ export default function DrillView() {
     setReveal(false);
     setRunning(false);
   };
+  // a held Space never repeats: stopping happens on press, starting on release
+  const [armed, setArmed] = useState(false);
+  useKey(
+    (e) => {
+      if (e.code !== "Space") return;
+      e.preventDefault();
+      if (armed && cur && !running) advance();
+      setArmed(false);
+    },
+    true,
+    "keyup",
+  );
   useKey((e) => {
     if (e.code === "Space") {
       e.preventDefault();
-      advance();
+      if (e.repeat) return;
+      if (cur && !running) setArmed(true);
+      else advance();
     } else if (e.key === "a" || e.key === "A") setReveal((v) => !v);
     else if (e.key === "Escape") setRunning(false);
     else if (e.key === "s" || e.key === "S") {
@@ -211,7 +225,7 @@ export default function DrillView() {
                   {scheme[cur.x]}
                   {cur.y !== undefined ? scheme[cur.y] : ""}
                 </span>
-                <span className="mono" style={{ fontSize: 28, color: running ? "var(--text)" : "var(--muted)" }}>{fmtMs(running ? now - t0 : 0)}</span>
+                <span className="mono" style={{ fontSize: 28, color: armed ? "var(--green)" : running ? "var(--text)" : "var(--muted)" }}>{fmtMs(running ? now - t0 : 0)}</span>
                 <span className="small muted">{running ? "Do it on your cube, then Space (or tap) to stop" : "Set up the case, then press Space or tap to start the timer"}</span>
               </button>
               {showCube && hl && (

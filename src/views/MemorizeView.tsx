@@ -126,18 +126,27 @@ export default function MemorizeView() {
     setPhase("review");
   };
 
+  // the memo timer starts when the key is released; holding it does nothing more
+  const [armed, setArmed] = useState(false);
+  const isGo = (e: KeyboardEvent) => e.code === "Space" || e.key === "Enter";
   useKey((e) => {
     if (e.key === "n" || e.key === "N") next();
-    if (e.code === "Space" || e.key === "Enter") {
-      if (phase === "ready") {
-        e.preventDefault();
-        startMemo();
-      } else if (phase === "memo") {
-        e.preventDefault();
-        doneMemorizing();
-      }
-    }
+    if (!isGo(e)) return;
+    if (phase === "ready" || phase === "memo") e.preventDefault();
+    if (e.repeat) return;
+    if (phase === "ready") setArmed(true);
+    else if (phase === "memo") doneMemorizing();
   });
+  useKey(
+    (e) => {
+      if (!isGo(e)) return;
+      if (phase === "ready" || phase === "memo") e.preventDefault();
+      if (armed && phase === "ready") startMemo();
+      setArmed(false);
+    },
+    true,
+    "keyup",
+  );
 
   // memo used for the review walkthrough: the user's if valid
   const userMemo = useMemo(() => {
@@ -272,7 +281,7 @@ export default function MemorizeView() {
               disabled={!scramble}
               style={{ background: "var(--bg)", border: "1px dashed var(--border)", borderRadius: 12, padding: "56px 20px", cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}
             >
-              <span style={{ fontSize: 20, fontWeight: 700 }}>Scramble your cube, then start</span>
+              <span style={{ fontSize: 20, fontWeight: 700, color: armed ? "var(--green)" : undefined }}>{armed ? "Release to start" : "Scramble your cube, then start"}</span>
               <span className="small muted">
                 <span className="hide-mobile">Press <Kbd>Space</Kbd> or <Kbd>Enter</Kbd>, or click here. </span>
                 <span className="show-mobile">Tap here. </span>

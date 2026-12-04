@@ -2,8 +2,8 @@
 
 import { useEffect, useLayoutEffect, useRef } from "react";
 
-/** Global keydown handler that ignores typing in form fields. */
-export function useKey(handler: (e: KeyboardEvent) => void, enabled = true) {
+/** Global key handler (keydown by default) that ignores typing in form fields. */
+export function useKey(handler: (e: KeyboardEvent) => void, enabled = true, type: "keydown" | "keyup" = "keydown") {
   const ref = useRef(handler);
   useLayoutEffect(() => {
     ref.current = handler;
@@ -16,7 +16,7 @@ export function useKey(handler: (e: KeyboardEvent) => void, enabled = true) {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       ref.current(e);
     };
-    window.addEventListener("keydown", on);
-    return () => window.removeEventListener("keydown", on);
-  }, [enabled]);
+    window.addEventListener(type, on);
+    return () => window.removeEventListener(type, on);
+  }, [enabled, type]);
 }

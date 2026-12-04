@@ -32,6 +32,7 @@ export default function SolveView() {
   const holdStart = useRef(0);
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tsRef = useRef<TState>("idle");
+  const memoArmed = useRef(false);
   const setTs = (v: TState) => {
     tsRef.current = v;
     setTsState(v);
@@ -58,8 +59,8 @@ export default function SolveView() {
       holdStart.current = performance.now();
       holdTimer.current = setTimeout(() => tsRef.current === "holding" && setTs("ready"), settings.solve.holdMs);
     } else if (s === "memo") {
-      setT1(performance.now());
-      setTs("exec");
+      // the solve phase starts when the key is released
+      memoArmed.current = true;
     } else if (s === "exec") {
       const end = performance.now();
       setTs("idle");
@@ -86,8 +87,14 @@ export default function SolveView() {
       setT0(t);
       setTs("memo");
     } else if (s === "holding") setTs("idle");
+    else if (s === "memo" && memoArmed.current) {
+      memoArmed.current = false;
+      setT1(performance.now());
+      setTs("exec");
+    }
   };
   const cancel = () => {
+    memoArmed.current = false;
     if (tsRef.current === "memo" || tsRef.current === "exec") setTs("idle");
   };
 
@@ -221,12 +228,12 @@ export default function SolveView() {
         {!running && (
           <p className="small muted" style={{ margin: 0, textAlign: "center" }}>
             <span className="hide-mobile">
-              Hold <Kbd>Space</Kbd> and release to start memo. Press <Kbd>Space</Kbd> to start solving, any key to stop.
+              Hold <Kbd>Space</Kbd> and release to start memo. Press and release <Kbd>Space</Kbd> to start solving, any key to stop.
             </span>
             <span className="show-mobile">Hold and release to start memo. Tap to start solving, tap again to stop.</span>
           </p>
         )}
-        {running && <p className="small muted" style={{ margin: 0 }}>{ts === "memo" ? "Press Space (or tap) when the blindfold goes on" : "Any key or tap stops the timer"} · Esc cancels</p>}
+        {running && <p className="small muted" style={{ margin: 0 }}>{ts === "memo" ? "Press and release Space (or tap) when the blindfold goes on" : "Any key or tap stops the timer"} · Esc cancels</p>}
         {!running && last && (
           <div className="row" style={{ justifyContent: "center", marginTop: 6 }}>
             {(["ok", "+2", "dnf"] as Penalty[]).map((p, i) => (

@@ -92,12 +92,8 @@ export default function DrillView() {
 
   const advance = () => {
     if (!cur) {
-      const c = pick();
-      if (!c) return;
-      setCur(c);
-      setT0(performance.now());
-      setNow(performance.now());
-      setRunning(true);
+      // first press shows a case; the next press starts its timer
+      setCur(pick());
       return;
     }
     if (!running) {
@@ -109,11 +105,10 @@ export default function DrillView() {
     const ms = performance.now() - t0;
     addDrillTime(cur.key, ms);
     setRecent((r) => [{ c: cur, ms }, ...r].slice(0, 12));
-    const n = pick();
-    setCur(n);
+    // show the next case, but wait for a press before timing it
+    setCur(pick());
     setReveal(false);
-    setT0(performance.now());
-    setNow(performance.now());
+    setRunning(false);
   };
   useKey((e) => {
     if (e.code === "Space") {
@@ -122,6 +117,7 @@ export default function DrillView() {
     } else if (e.key === "a" || e.key === "A") setReveal((v) => !v);
     else if (e.key === "Escape") setRunning(false);
     else if (e.key === "s" || e.key === "S") {
+      setRunning(false);
       setCur(pick());
       setReveal(false);
     }
@@ -174,13 +170,13 @@ export default function DrillView() {
       <Toggle label="Always show the alg" checked={autoAlg} onChange={setAutoAlg} />
       <div className="hide-mobile" style={{ marginTop: "auto", display: "grid", gridTemplateColumns: "auto 1fr", gap: "8px 10px", alignItems: "center", fontSize: 13, color: "var(--muted)" }}>
         <Kbd>Space</Kbd>
-        <span>Start / next case</span>
+        <span>Start timer / stop and next</span>
         <Kbd>A</Kbd>
         <span>Show the alg</span>
         <Kbd>S</Kbd>
         <span>Skip</span>
         <Kbd>Esc</Kbd>
-        <span>Pause</span>
+        <span>Cancel timing</span>
       </div>
     </>
   );
@@ -194,7 +190,7 @@ export default function DrillView() {
               <button type="button" className="empty" onClick={advance} style={{ background: "none", border: 0, cursor: "pointer", padding: "80px 20px" }}>
                 <span style={{ fontSize: 18, color: "var(--text)" }}>{cases.length} cases ready</span>
                 <br />
-                Press <Kbd>Space</Kbd> or tap to deal the first one. The timer starts with it.
+                Press <Kbd>Space</Kbd> or tap to show the first one. It won&apos;t be timed until you press again.
               </button>
             ) : (
               <div className="empty">No cases match. Try another pool.</div>
@@ -216,7 +212,7 @@ export default function DrillView() {
                   {cur.y !== undefined ? scheme[cur.y] : ""}
                 </span>
                 <span className="mono" style={{ fontSize: 28, color: running ? "var(--text)" : "var(--muted)" }}>{fmtMs(running ? now - t0 : 0)}</span>
-                <span className="small muted">{running ? "Do it on your cube, then Space (or tap)" : "Press Space or tap to start"}</span>
+                <span className="small muted">{running ? "Do it on your cube, then Space (or tap) to stop" : "Set up the case, then press Space or tap to start the timer"}</span>
               </button>
               {showCube && hl && (
                 <div className="cube-stage" style={{ maxWidth: 320 }}>

@@ -14,7 +14,7 @@ import { breakOrder, fmtMs, solve } from "@/lib/practice";
 import { useScramble } from "@/lib/scramble/client";
 import { useApp } from "@/lib/store";
 
-type Phase = "memo" | "recall" | "review";
+type Phase = "ready" | "memo" | "recall" | "review";
 type Status = "idle" | "wrong" | "right";
 
 /** Letters typed -> sticker indices of a type (null if a letter isn't a sticker of that type). */
@@ -39,7 +39,7 @@ export default function MemorizeView() {
   const m = settings.methods;
   const eb = m.edges[m.edgeMethod].buffer, cb = m.corners[m.cornerMethod].buffer;
 
-  const [phase, setPhase] = useState<Phase>("memo");
+  const [phase, setPhase] = useState<Phase>("ready");
   const [t0, setT0] = useState(0);
   const [memoMs, setMemoMs] = useState(0);
   const [now, setNow] = useState(0);
@@ -59,8 +59,7 @@ export default function MemorizeView() {
 
   // reset on a new scramble
   useEffect(() => {
-    setPhase("memo");
-    setT0(performance.now());
+    setPhase("ready");
     setText({ corner: "", edge: "" });
     setStatus({ corner: "idle", edge: "idle" });
     setAttempts(0);
@@ -82,6 +81,13 @@ export default function MemorizeView() {
     };
   }, [scramble, scheme, cb, eb]);
 
+  const startMemo = () => {
+    if (phase !== "ready" || !scramble) return;
+    const t = performance.now();
+    setT0(t);
+    setNow(t);
+    setPhase("memo");
+  };
   const doneMemorizing = () => {
     if (phase !== "memo") return;
     setMemoMs(performance.now() - t0);
@@ -122,7 +128,15 @@ export default function MemorizeView() {
 
   useKey((e) => {
     if (e.key === "n" || e.key === "N") next();
-    if (e.key === "Enter" && phase === "memo") doneMemorizing();
+    if (e.code === "Space" || e.key === "Enter") {
+      if (phase === "ready") {
+        e.preventDefault();
+        startMemo();
+      } else if (phase === "memo") {
+        e.preventDefault();
+        doneMemorizing();
+      }
+    }
   });
 
   // memo used for the review walkthrough: the user's if valid
@@ -139,7 +153,7 @@ export default function MemorizeView() {
     [phase, scramble, m, scheme, userMemo],
   );
 
-  const elapsed = phase === "memo" ? now - t0 : memoMs;
+  const elapsed = phase === "memo" ? now - t0 : phase === "ready" ? 0 : memoMs;
   const recent = history.slice(-12);
   const acc = history.length ? Math.round((history.filter((h) => h.correct).length / history.length) * 100) : null;
   const avg = history.length ? history.reduce((a, h) => a + h.ms, 0) / history.length : null;
@@ -244,13 +258,28 @@ export default function MemorizeView() {
     <PageLayout sidebar={sidebar} top={<ScrambleBar mode="memorize" hidden={phase === "recall"} showStats={phase === "review"} />}>
       <div className="grid-2">
         <Card
-          title={phase === "memo" ? "Memorize" : phase === "recall" ? "Recall" : gaveUp ? "Answer" : "Correct"}
+          title={phase === "ready" ? "Get ready" : phase === "memo" ? "Memorize" : phase === "recall" ? "Recall" : gaveUp ? "Answer" : "Correct"}
           aside={
             <span className="mono" style={{ fontSize: 15, color: phase === "memo" ? "var(--accent)" : "var(--muted)" }}>
               {fmtMs(elapsed)}
             </span>
           }
         >
+          {phase === "ready" && (
+            <button
+              type="button"
+              onClick={startMemo}
+              disabled={!scramble}
+              style={{ background: "var(--bg)", border: "1px dashed var(--border)", borderRadius: 12, padding: "56px 20px", cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}
+            >
+              <span style={{ fontSize: 20, fontWeight: 700 }}>Scramble your cube, then start</span>
+              <span className="small muted">
+                <span className="hide-mobile">Press <Kbd>Space</Kbd> or <Kbd>Enter</Kbd>, or click here. </span>
+                <span className="show-mobile">Tap here. </span>
+                The memo timer starts{settings.memorize.showCube ? " and the virtual cube appears" : ""} when you do.
+              </span>
+            </button>
+          )}
           {phase === "memo" && (
             <>
               {showCube ? (
@@ -275,7 +304,7 @@ export default function MemorizeView() {
                 Trace {types.map((t) => (t === "corner" ? "corners" : "edges")).join(", then ")} from your buffers. When you&apos;re ready, the cube hides and you type your memo.
               </p>
               <button type="button" className="btn primary" onClick={doneMemorizing} disabled={!scramble}>
-                Done memorizing <Kbd>Enter</Kbd>
+                Done memorizing <Kbd>Space</Kbd>
               </button>
             </>
           )}

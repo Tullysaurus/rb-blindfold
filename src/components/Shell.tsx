@@ -82,10 +82,11 @@ function ShortcutsModal({ onClose }: { onClose: () => void }) {
     ["Practice", "⇧ Space", "Previous step"],
     ["Practice", "Esc", "Back to scrambled"],
     ["Practice / Memorize / Solve", "N", "New scramble"],
-    ["Memorize", "Enter", "Done memorizing / check answer"],
+    ["Memorize", "Space", "Start the memo timer, then done memorizing"],
+    ["Memorize", "Enter", "Check your answer"],
     ["Solve", "Space", "Start memo, then start solving, then stop"],
     ["Solve", "1 / 2 / 3", "Last solve: OK / +2 / DNF"],
-    ["Drill", "Space", "Start / stop the pair timer"],
+    ["Drill", "Space", "Start the timer, then stop it and show the next case"],
     ["Drill", "A", "Show the alg"],
     ["Anywhere", "?", "This list"],
   ];

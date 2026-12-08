@@ -137,3 +137,15 @@ export function verifyCustom(ctx: Ctx, x: number, y: number | undefined, alg: st
 }
 
 export const keyFor = (ctx: Ctx) => `${ctx.method}|${ctx.type}|${ctx.cfg.buffer}|${ctx.cfg.helper ?? "-"}`;
+
+/** Text to start editing an alg from: the short display form (e.g. [R: T*]) when it's the same alg, else the full moves. */
+export function editText(a: Alg | null | undefined): string {
+  if (!a) return "";
+  if (a.display === a.alg) return a.alg;
+  try {
+    if (effectKey(algPerm(a.display)) === effectKey(algPerm(a.alg))) return a.display;
+  } catch {
+    /* display isn't parseable */
+  }
+  return a.alg;
+}

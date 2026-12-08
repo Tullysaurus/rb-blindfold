@@ -3,9 +3,10 @@
 import { useMemo, useRef, useState } from "react";
 import { CORNER_METHODS, EDGE_METHODS, stickerLabel } from "@/components/blocks";
 import CasePanel from "@/components/CasePanel";
+import NamedAlgsBlock from "@/components/NamedAlgs";
 import { PageLayout } from "@/components/Shell";
 import { Card, Hr, Icons, Kbd, Label, Seg, Select } from "@/components/ui";
-import { caseAlg, caseKey, isPairMethod, targets, validPair, verifyAgainst, verifyCustom, type Ctx } from "@/lib/cases";
+import { caseAlg, caseKey, editText, isPairMethod, targets, validPair, verifyAgainst, verifyCustom, type Ctx } from "@/lib/cases";
 import { HAS_HELPER, METHOD_NAMES, type MethodId } from "@/lib/cube/methods";
 import { stickerName, TYPE_OF, type PieceType } from "@/lib/cube/model";
 import { moveCount } from "@/lib/cube/moves";
@@ -27,6 +28,7 @@ export default function AlgorithmsView() {
   const settings = useApp((s) => s.settings);
   const learned = useApp((s) => s.learned);
   const custom = useApp((s) => s.customAlgs);
+  const namedAlgs = useApp((s) => s.namedAlgs);
   const drill = useApp((s) => s.drillTimes);
   const { setCustomAlg } = useApp.getState();
   const scheme = settings.scheme;
@@ -57,7 +59,7 @@ export default function AlgorithmsView() {
     for (const x of ts) for (const y of ts) if (validPair(ctx, x, y)) m.set(`${x}-${y}`, count(caseAlg(ctx, x, y).main?.alg));
     return m;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showGrid, ts, ctx, custom]);
+  }, [showGrid, ts, ctx, custom, namedAlgs]);
 
   const drillAvg = (k: string) => {
     const t = drill[k];
@@ -150,6 +152,8 @@ export default function AlgorithmsView() {
         </button>
         <input ref={fileRef} type="file" accept=".csv,text/csv,text/plain" hidden onChange={(e) => e.target.files?.[0] && importCsv(e.target.files[0]).then(() => (e.target.value = ""))} />
       </div>
+      <Hr />
+      <NamedAlgsBlock />
     </>
   );
 
@@ -220,7 +224,7 @@ export default function AlgorithmsView() {
           ) : (
             <div className="stack" style={{ gap: 6 }} onMouseLeave={() => setHover(null)}>
               <p className="small muted" style={{ margin: 0 }}>
-                Click an alg to edit it. <Kbd>Enter</Kbd> checks it on a virtual cube and saves, <Kbd>Esc</Kbd> cancels.
+                Click an alg to edit it. <Kbd>Enter</Kbd> checks it on a virtual cube and saves, <Kbd>Esc</Kbd> cancels. You can write <span className="mono">[A, B]</span>, <span className="mono">[A: B]</span> and named algs like <span className="mono">T*</span>.
               </p>
               {ts.map((x) => {
                 const k = caseKey(ctx, x);
@@ -228,11 +232,11 @@ export default function AlgorithmsView() {
                 const ca = caseAlg(ctx, x);
                 const isSel = sel?.x === x && sel.y === undefined;
                 const lines: { label?: string; editKey: string; alg: string | undefined; display: string; want?: number[] }[] = ca.main
-                  ? [{ editKey: k, alg: ca.main.alg, display: ca.main.display }]
+                  ? [{ editKey: k, alg: editText(ca.main), display: ca.main.display }]
                   : ca.extra.map((e) => ({
                       label: e.label === "First in pair" ? "1st" : e.label === "Second in pair" ? "2nd" : e.label,
                       editKey: e.key ?? "",
-                      alg: e.alg?.alg,
+                      alg: e.alg ? editText(e.alg) : undefined,
                       display: e.alg?.display ?? "—",
                       want: e.want,
                     }));

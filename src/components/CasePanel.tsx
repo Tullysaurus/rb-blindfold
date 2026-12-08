@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { caseAlg, caseHighlight, caseKey, caseState, verifyAgainst, verifyCustom, type Ctx } from "@/lib/cases";
+import { caseAlg, caseHighlight, caseKey, caseState, editText, verifyAgainst, verifyCustom, type Ctx } from "@/lib/cases";
 import { stickerName, type LetterScheme } from "@/lib/cube/model";
 import { moveCount } from "@/lib/cube/moves";
 import { expanded, fmtMs, namedIn } from "@/lib/practice";
@@ -22,6 +22,7 @@ export default function CasePanel({ ctx, x, y, scheme, preview, editable = true 
   const cube = useApp((s) => s.settings.cube);
   const learned = useApp((s) => s.learned);
   const custom = useApp((s) => s.customAlgs);
+  const namedAlgs = useApp((s) => s.namedAlgs);
   const drill = useApp((s) => s.drillTimes);
   const { toggleLearned, setCustomAlg } = useApp.getState();
   const [play, setPlay] = useState(0);
@@ -35,7 +36,7 @@ export default function CasePanel({ ctx, x, y, scheme, preview, editable = true 
   const customAlg = custom[key];
   const halfCustom = (ctx.method === "orozco" || ctx.method === "m2") && y === undefined ? `${custom[key + "|first"] ?? ""}|${custom[key + "|second"] ?? ""}` : "";
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const ca = useMemo(() => caseAlg(ctx, x, y), [key, customAlg, halfCustom]);
+  const ca = useMemo(() => caseAlg(ctx, x, y), [key, customAlg, halfCustom, namedAlgs]);
   const view = preview ?? { x, y };
   const vkey = caseKey(ctx, view.x, view.y);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -108,7 +109,7 @@ export default function CasePanel({ ctx, x, y, scheme, preview, editable = true 
                   type="button"
                   className="btn small ghost"
                   onClick={() => {
-                    setDraft(custom[e.key!] ?? e.alg?.alg ?? "");
+                    setDraft(custom[e.key!] ?? editText(e.alg));
                     setErr(null);
                     setEditing(e.key!);
                   }}
@@ -147,7 +148,7 @@ export default function CasePanel({ ctx, x, y, scheme, preview, editable = true 
             type="button"
             className="btn small"
             onClick={() => {
-              setDraft(custom[key] ?? ca.main?.alg ?? "");
+              setDraft(custom[key] ?? editText(ca.main));
               setErr(null);
               setEditing("");
             }}
@@ -164,7 +165,7 @@ export default function CasePanel({ ctx, x, y, scheme, preview, editable = true 
       {editing !== null && (
         <div className="stack">
           <label className="small muted" htmlFor="custom-alg">
-            {editing ? `${ca.extra.find((v) => v.key === editing)?.label}: your alg.` : "Your alg."} Commutator <span className="mono">[A, B]</span> and conjugate <span className="mono">[A: B]</span> notation work.
+            {editing ? `${ca.extra.find((v) => v.key === editing)?.label}: your alg.` : "Your alg."} Commutator <span className="mono">[A, B]</span>, setup <span className="mono">[A: B]</span> and named algs like <span className="mono">T*</span>, <span className="mono">Ja*</span> or your own work.
           </label>
           <textarea
             id="custom-alg"

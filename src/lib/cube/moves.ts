@@ -108,13 +108,51 @@ export type Node =
   | { kind: "move"; move: Move }
   | { kind: "seq"; items: Node[]; repeat?: number; paren?: boolean }
   | { kind: "comm"; a: Node; b: Node }
-  | { kind: "conj"; a: Node; b: Node };
+  | { kind: "conj"; a: Node; b: Node }
+  | { kind: "named"; name: string; body: Node };
 
 export class AlgParseError extends Error {}
 
+// ---------- named algs (T*, Y*, Ja*, the user's own, ...) ----------
+/** A name for a whole alg: letters/digits/dashes ending in *, e.g. T*, Ja*, Y-PLL*, Sune*. */
+export const NAMED_ALG_RE = /^[A-Za-z][A-Za-z0-9-]*\*$/;
+const BUILTIN_NAMED = new Map<string, { name: string; alg: string }>();
+let USER_NAMED = new Map<string, { name: string; alg: string }>();
+const nkey = (name: string) => name.toLowerCase();
+/** Register the app's own named algs (names must end in *). */
+export function registerBuiltinNamedAlgs(entries: Record<string, string>) {
+  for (const [name, alg] of Object.entries(entries)) BUILTIN_NAMED.set(nkey(name), { name, alg });
+}
+/** Install the user's named algs (names must end in *); built-in names can't be overridden. */
+export function setUserNamedAlgs(map: Record<string, string>) {
+  USER_NAMED = new Map(Object.entries(map).filter(([n]) => !BUILTIN_NAMED.has(nkey(n))).map(([name, alg]) => [nkey(name), { name, alg }]));
+}
+export const isBuiltinNamedAlg = (name: string) => BUILTIN_NAMED.has(nkey(name));
+export const builtinNamedAlgs = () => [...BUILTIN_NAMED.values()];
+function lookupNamed(name: string) {
+  return BUILTIN_NAMED.get(nkey(name)) ?? USER_NAMED.get(nkey(name));
+}
+/** Checks a user-defined named alg: returns an error or null. */
+export function checkNamedAlg(name: string, alg: string, others: Record<string, string> = {}): string | null {
+  if (!NAMED_ALG_RE.test(name)) return "Names start with a letter, use letters, digits or dashes, and end with * (e.g. Sune*).";
+  if (isBuiltinNamedAlg(name)) return `${name} is already a built-in alg.`;
+  const saved = USER_NAMED;
+  try {
+    // check against the other user algs as they would be after saving
+    setUserNamedAlgs({ ...others, [name]: alg });
+    algMoves(alg);
+    return null;
+  } catch (e) {
+    return (e as Error).message;
+  } finally {
+    USER_NAMED = saved;
+  }
+}
+
 function tokenize(src: string): string[] {
   const out: string[] = [];
-  const s = src.replace(/[’`]/g, "'").replace(/\*/g, " ");
+  // "·" separates the two halves of an Orozco pair in displays
+  const s = src.replace(/[’`]/g, "'").replace(/·/g, " ");
   let i = 0;
   while (i < s.length) {
     const c = s[i];
@@ -128,8 +166,8 @@ function tokenize(src: string): string[] {
   return out;
 }
 
-/** Parse algorithm text. Supports [A, B], [A: B], (group)N and plain moves. */
-export function parseAlg(src: string): Node {
+/** Parse algorithm text. Supports [A, B], [A: B], (group)N, named algs (T*, Ja*, ...) and plain moves. */
+export function parseAlg(src: string, using: string[] = []): Node {
   const toks = tokenize(src);
   let pos = 0;
   const peek = () => toks[pos];
@@ -157,6 +195,12 @@ export function parseAlg(src: string): Node {
         items.push({ kind: "seq", items: inner.kind === "seq" ? inner.items : [inner], repeat, paren: true });
       } else if (t === "]" || t === ")" || t === "," || t === ":") {
         throw new AlgParseError(`Unexpected "${t}"`);
+      } else if (t.endsWith("*")) {
+        pos++;
+        const hit = lookupNamed(t);
+        if (!hit) throw new AlgParseError(`Unknown alg "${t}"`);
+        if (using.includes(nkey(t))) throw new AlgParseError(`${hit.name} is defined using itself`);
+        items.push({ kind: "named", name: hit.name, body: parseAlg(hit.alg, [...using, nkey(t)]) });
       } else {
         pos++;
         try {
@@ -191,6 +235,8 @@ export function flatten(n: Node): Move[] {
       const a = flatten(n.a), b = flatten(n.b);
       return [...a, ...b, ...invertMoves(a)];
     }
+    case "named":
+      return flatten(n.body);
   }
 }
 export const invertMoves = (ms: Move[]) => ms.slice().reverse().map(invertMove);
@@ -259,6 +305,8 @@ export function formatNode(n: Node, top = true): string {
       return `[${formatNode(n.a, false)}, ${formatNode(n.b, false)}]`;
     case "conj":
       return `[${formatNode(n.a, false)}: ${formatNode(n.b, false)}]`;
+    case "named":
+      return n.name;
   }
   void top;
 }

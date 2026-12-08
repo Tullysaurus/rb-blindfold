@@ -1,5 +1,5 @@
 import { CENTERS, PIECE_OF, TYPE_OF, pieceStickers, type PieceType } from "./model";
-import { algPerm, composePerm, effectKey, identity, invertPerm, movePerm, moveToString, parseMove, simplify, type Move, type Perm } from "./moves";
+import { registerBuiltinNamedAlgs, algPerm, composePerm, effectKey, identity, invertPerm, movePerm, moveToString, parseMove, simplify, type Move, type Perm } from "./moves";
 import { swapPerm } from "./trace";
 import LIB from "@/data/comm-library.json";
 
@@ -159,6 +159,7 @@ function bases() {
 export const NAMED_ALGS: Record<string, string> = Object.fromEntries(PARITY_BASES);
 /** Named algs by their display label (T*, Ja*, ...). */
 export const LABELED_ALGS: Record<string, string> = Object.fromEntries(PARITY_BASES.filter(([n]) => n !== "M2").map(([n, a]) => [algLabel(n), a]));
+registerBuiltinNamedAlgs(LABELED_ALGS);
 
 export interface FoundAlg { alg: string; display: string; }
 const conjText = (setup: string, inner: string) => (setup ? `[${setup}: ${inner}]` : inner);

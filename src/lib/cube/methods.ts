@@ -1,5 +1,5 @@
 import { PIECE_OF, TYPE_OF, samePiece, stickerByName, stickersOfType, type PieceType } from "./model";
-import { algPerm, composePerm, effectKey, invertAlgString, invertPerm, moveCount, type Perm } from "./moves";
+import { algPerm, composePerm, effectKey, invertAlgString, invertPerm, moveCount, registerBuiltinNamedAlgs, type Perm } from "./moves";
 import { NAMED_ALGS, findConjugate, findSetup, lookupEffect, mergeConj, pairEffect } from "./search";
 import { swapPerm } from "./trace";
 
@@ -83,6 +83,7 @@ const OP_BASE = {
   corner: { name: "Y*", alg: Y_STAR, a: stickerByName("UBL"), b: stickerByName("RDF") },
 };
 export const PERM_NAMES: Record<string, string> = { "T*": T_PERM, "Y*": Y_STAR };
+registerBuiltinNamedAlgs(PERM_NAMES);
 
 interface OpSwap { q: string; perm: number[]; side: number[]; display: (setup: string) => string; full: (setup: string) => string }
 const opSwapCache = new Map<string, OpSwap>();

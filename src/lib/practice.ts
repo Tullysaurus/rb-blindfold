@@ -1,9 +1,7 @@
 import type { Highlight } from "./cube/colors";
 import { METHOD_KIND, MethodError, type MethodConfig, type MethodId } from "./cube/methods";
 import { STICKERS, TYPE_OF, pieceStickers, stickerName, type LetterScheme, type State } from "./cube/model";
-import { algMoves, algPerm, movesToString, withTriggers } from "./cube/moves";
-import { LABELED_ALGS } from "./cube/search";
-import { PERM_NAMES } from "./cube/methods";
+import { algMoves, algPerm, flatten, movesToString, parseAlg, withTriggers, type Node } from "./cube/moves";
 import { buildSolution, type Solution, type Step } from "./cube/solution";
 
 /** Stickers sorted by letter: cycle breaks go to the earliest letter. */
@@ -79,15 +77,22 @@ export function expanded(alg: string): string {
   }
 }
 
-/** Named algs (T*, Y*, Ja*, ...) used inside a display string, with their moves. */
+/** Named algs (T*, Y*, Ja*, your own, ...) used inside an alg, with their moves. */
 export function namedIn(display: string): [string, string][] {
-  const all: Record<string, string> = { ...LABELED_ALGS, ...PERM_NAMES };
-  const out: [string, string][] = [];
-  for (const [name, alg] of Object.entries(all)) {
-    const re = new RegExp(`(^|[\\s:\\[])${name.replace(/[*-]/g, "\\$&")}(?=$|[\\s\\]])`);
-    if (re.test(display)) out.push([name, alg]);
+  const out = new Map<string, string>();
+  const walk = (n: Node) => {
+    if (n.kind === "named") {
+      if (!out.has(n.name)) out.set(n.name, movesToString(flatten(n.body)));
+      walk(n.body);
+    } else if (n.kind === "seq") n.items.forEach(walk);
+    else if (n.kind === "comm" || n.kind === "conj") { walk(n.a); walk(n.b); }
+  };
+  try {
+    walk(parseAlg(display));
+  } catch {
+    /* not parseable: nothing to explain */
   }
-  return out;
+  return [...out];
 }
 
 export const fmtMs = (ms: number) => {

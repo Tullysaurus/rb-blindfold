@@ -4,6 +4,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { defaultMethodConfig, setCustomAlgs, type MethodConfig } from "./cube/methods";
 import { speffz, type LetterScheme } from "./cube/model";
+import { setUserNamedAlgs } from "./cube/moves";
 import type { ScrambleStats } from "./cube/trace";
 
 export type ScrambleType = "full" | "edges" | "corners";
@@ -66,6 +67,8 @@ interface Data {
   memoHistory: MemoRecord[];
   learned: Record<string, true>;
   customAlgs: Record<string, string>;
+  /** the user's own named algs, e.g. { "Sune*": "R U R' U R U2 R'" } */
+  namedAlgs: Record<string, string>;
   drillTimes: Record<string, number[]>; // pair key -> recent times (ms)
 }
 
@@ -80,6 +83,7 @@ export interface AppState extends Data {
   renameSession: (id: string, name: string) => void;
   deleteSession: (id: string) => void;
   setCustomAlg: (key: string, alg: string | null) => void;
+  setNamedAlg: (name: string, alg: string | null) => void;
   toggleLearned: (key: string) => void;
   addDrillTime: (key: string, ms: number) => void;
   addMemo: (r: MemoRecord) => void;
@@ -109,6 +113,7 @@ function defaultData(): Data {
     memoHistory: [],
     learned: {},
     customAlgs: {},
+    namedAlgs: {},
     drillTimes: {},
   };
 }
@@ -161,6 +166,14 @@ export const useApp = create<AppState>()(
         setCustomAlgs(customAlgs);
         set({ customAlgs });
       },
+      setNamedAlg: (name, alg) => {
+        const namedAlgs = { ...get().namedAlgs };
+        if (alg) namedAlgs[name] = alg;
+        else delete namedAlgs[name];
+        setUserNamedAlgs(namedAlgs);
+        setCustomAlgs(get().customAlgs); // custom algs may use the name: recompute
+        set({ namedAlgs });
+      },
       toggleLearned: (key) =>
         set((s) => {
           const learned = { ...s.learned };
@@ -172,6 +185,7 @@ export const useApp = create<AppState>()(
         set((s) => ({ drillTimes: { ...s.drillTimes, [key]: [...(s.drillTimes[key] ?? []), ms].slice(-5) } })),
       addMemo: (r) => set((s) => ({ memoHistory: [...s.memoHistory, r].slice(-500) })),
       resetAll: () => {
+        setUserNamedAlgs({});
         setCustomAlgs({});
         set({ ...defaultData(), settings: defaultSettings() });
       },
@@ -187,11 +201,13 @@ export const useApp = create<AppState>()(
         memoHistory: s.memoHistory,
         learned: s.learned,
         customAlgs: s.customAlgs,
+        namedAlgs: s.namedAlgs,
         drillTimes: s.drillTimes,
       }),
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<AppState>;
         const merged = { ...current, ...p, settings: mergeDeep(defaultSettings(), p.settings) };
+        setUserNamedAlgs(merged.namedAlgs ?? {});
         setCustomAlgs(merged.customAlgs ?? {});
         return merged;
       },

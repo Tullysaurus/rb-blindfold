@@ -231,3 +231,7 @@ textarea.input { height: auto; padding: 10px; resize: vertical; }
   .hide-mobile { display: none !important; }
 }
 @media (min-width: 901px) { .show-mobile { display: none !important; } }
+
+/* letter-list algs you can click to edit */
+.alg-editable { border-radius: 5px; padding: 1px 4px; margin: -1px -4px; cursor: text; }
+.alg-editable:hover { background: var(--raised); box-shadow: inset 0 0 0 1px var(--border); }

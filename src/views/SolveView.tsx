@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { MethodsBlock, ScrambleBar, ScrambleBlock } from "@/components/blocks";
+import { HIDDEN_TIME, HideTimerToggle, MethodsBlock, ScrambleBar, ScrambleBlock } from "@/components/blocks";
 import { PageLayout } from "@/components/Shell";
 import SplitChart from "@/components/SplitChart";
 import { Card, Hr, Icons, Kbd, Label, Toggle } from "@/components/ui";
@@ -135,6 +135,7 @@ export default function SolveView() {
   const memoNow = ts === "memo" ? now - t0 : ts === "exec" ? t1 - t0 : last?.memoMs ?? 0;
   const execNow = ts === "exec" ? now - t1 : ts === "memo" ? 0 : last?.execMs ?? 0;
   const total = ts === "idle" || ts === "holding" || ts === "ready" ? (last ? solveTime(last) : 0) : memoNow + execNow;
+  const hideTime = running && settings.timer.hide;
   const lastText = !running && last ? (last.penalty === "dnf" ? "DNF" : fmtMs(total) + (last.penalty === "+2" ? "+" : "")) : fmtMs(total);
 
   const sidebar = (
@@ -179,6 +180,7 @@ export default function SolveView() {
       <ScrambleBlock />
       <Hr />
       <Label>Timer</Label>
+      <HideTimerToggle />
       <Toggle label="Hide scramble while timing" checked={settings.solve.hideScramble} onChange={(v) => update((s) => void (s.solve.hideScramble = v))} />
       <div className="field">
         <label className="field-label" htmlFor="hold">Hold to start (ms)</label>
@@ -216,13 +218,13 @@ export default function SolveView() {
         <span className="phase-label" style={{ color: ts === "memo" ? "var(--memo)" : ts === "exec" ? "var(--exec)" : "var(--muted)" }}>
           {ts === "memo" ? "Memorizing" : ts === "exec" ? "Solving" : ts === "ready" ? "Release to start memo" : ts === "holding" ? "Hold…" : last ? "Last solve" : "Ready"}
         </span>
-        <div className="timer" style={{ color }}>{ts === "idle" || ts === "holding" || ts === "ready" ? (last ? lastText : "0.00") : fmtMs(total)}</div>
+        <div className="timer" style={{ color }}>{ts === "idle" || ts === "holding" || ts === "ready" ? (last ? lastText : "0.00") : hideTime ? HIDDEN_TIME : fmtMs(total)}</div>
         <div className="row" style={{ gap: 20, justifyContent: "center" }}>
           <span className="mono" style={{ color: "var(--memo)" }}>
-            memo {fmtMs(memoNow)}
+            memo {hideTime ? HIDDEN_TIME : fmtMs(memoNow)}
           </span>
           <span className="mono" style={{ color: "var(--exec)" }}>
-            exec {fmtMs(execNow)}
+            exec {hideTime && ts === "exec" ? HIDDEN_TIME : fmtMs(execNow)}
           </span>
         </div>
         {!running && (

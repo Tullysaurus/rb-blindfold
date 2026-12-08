@@ -4,8 +4,8 @@ import { useMemo, useRef, useState } from "react";
 import { CORNER_METHODS, EDGE_METHODS, stickerLabel } from "@/components/blocks";
 import CasePanel from "@/components/CasePanel";
 import { PageLayout } from "@/components/Shell";
-import { Card, Hr, Icons, Label, Seg, Select } from "@/components/ui";
-import { caseAlg, caseKey, isPairMethod, targets, validPair, verifyCustom, type Ctx } from "@/lib/cases";
+import { Card, Hr, Icons, Kbd, Label, Seg, Select } from "@/components/ui";
+import { caseAlg, caseKey, isPairMethod, targets, validPair, verifyAgainst, verifyCustom, type Ctx } from "@/lib/cases";
 import { HAS_HELPER, METHOD_NAMES, type MethodId } from "@/lib/cube/methods";
 import { stickerName, TYPE_OF, type PieceType } from "@/lib/cube/model";
 import { moveCount } from "@/lib/cube/moves";
@@ -46,6 +46,7 @@ export default function AlgorithmsView() {
   const [sel, setSel] = useState<Sel | null>(null);
   const [hover, setHover] = useState<Sel | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ key: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const ts = useMemo(() => targets(ctx, scheme), [ctx, scheme]);
@@ -118,8 +119,8 @@ export default function AlgorithmsView() {
   const sidebar = (
     <>
       <Label>Show</Label>
-      <Seg<PieceType> label="Pieces" value={type} options={[["edge", "Edges"], ["corner", "Corners"]]} onChange={(v) => { setType(v); setSel(null); }} />
-      <Select id="alg-method" label="Method" value={method} options={methods as [MethodId, string][]} onChange={(v) => { setMethodByType((s) => ({ ...s, [type]: v })); setSel(null); }} />
+      <Seg<PieceType> label="Pieces" value={type} options={[["edge", "Edges"], ["corner", "Corners"]]} onChange={(v) => { setType(v); setSel(null); setEditing(null); }} />
+      <Select id="alg-method" label="Method" value={method} options={methods as [MethodId, string][]} onChange={(v) => { setMethodByType((s) => ({ ...s, [type]: v })); setSel(null); setEditing(null); }} />
       <div className="small" style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 12px", padding: "10px 12px", borderRadius: 9, background: "var(--surface)" }}>
         <span className="muted">Buffer</span>
         <span className="mono">{stickerLabel(cfg.buffer, scheme)}</span>
@@ -138,7 +139,7 @@ export default function AlgorithmsView() {
       <Hr />
       <Label>Your algs</Label>
       <p className="small muted" style={{ margin: 0 }}>
-        Import a CSV of <span className="mono">first,second,alg</span> rows (letters from your scheme). Every alg is checked on a virtual cube before it&apos;s saved.
+        Edit any alg by clicking it (or open a case and use the panel). You can also import a CSV of <span className="mono">first,second,alg</span> rows (letters from your scheme). Every alg is checked on a virtual cube before it&apos;s saved.
       </p>
       <div className="row">
         <button type="button" className="btn small" onClick={() => fileRef.current?.click()}>
@@ -218,18 +219,37 @@ export default function AlgorithmsView() {
             </>
           ) : (
             <div className="stack" style={{ gap: 6 }} onMouseLeave={() => setHover(null)}>
+              <p className="small muted" style={{ margin: 0 }}>
+                Click an alg to edit it. <Kbd>Enter</Kbd> checks it on a virtual cube and saves, <Kbd>Esc</Kbd> cancels.
+              </p>
               {ts.map((x) => {
                 const k = caseKey(ctx, x);
                 if (!pass(k)) return null;
                 const ca = caseAlg(ctx, x);
                 const isSel = sel?.x === x && sel.y === undefined;
+                const lines: { label?: string; editKey: string; alg: string | undefined; display: string; want?: number[] }[] = ca.main
+                  ? [{ editKey: k, alg: ca.main.alg, display: ca.main.display }]
+                  : ca.extra.map((e) => ({
+                      label: e.label === "First in pair" ? "1st" : e.label === "Second in pair" ? "2nd" : e.label,
+                      editKey: e.key ?? "",
+                      alg: e.alg?.alg,
+                      display: e.alg?.display ?? "—",
+                      want: e.want,
+                    }));
                 return (
-                  <button
+                  <div
                     key={x}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     onMouseEnter={() => setHover({ x })}
                     onFocus={() => setHover({ x })}
                     onClick={() => setSel({ x })}
+                    onKeyDown={(e) => {
+                      if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                        e.preventDefault();
+                        setSel({ x });
+                      }
+                    }}
                     style={{
                       display: "grid", gridTemplateColumns: "36px 64px 1fr auto", gap: 12, alignItems: "center", textAlign: "left",
                       padding: "8px 12px", borderRadius: 9, border: `1px solid ${isSel ? "var(--blue)" : "var(--border)"}`, background: isSel ? "rgba(110,168,254,0.08)" : "var(--bg)", cursor: "pointer",
@@ -237,24 +257,50 @@ export default function AlgorithmsView() {
                   >
                     <span className="mono" style={{ fontSize: 18, fontWeight: 700 }}>{scheme[x]}</span>
                     <span className="small muted mono">{stickerName(x)}</span>
-                    <span className="mono small" style={{ overflowWrap: "anywhere" }}>
-                      {ca.main ? (
-                        <span style={{ color: "var(--accent)" }}>{ca.main.display}</span>
-                      ) : (
-                        ca.extra.map((e) => (
-                          <span key={e.label} style={{ display: "block" }}>
-                            <span className="muted">{e.label === "First in pair" ? "1st " : e.label === "Second in pair" ? "2nd " : ""}</span>
-                            {e.alg?.display ?? "—"}
-                            {e.key && custom[e.key] && <span className="pill" style={{ color: "var(--accent)", marginLeft: 6 }}>mine</span>}
+                    <span className="mono small stack" style={{ overflowWrap: "anywhere", gap: 4 }}>
+                      {lines.length === 0 && <span className="muted">—</span>}
+                      {lines.map((l) =>
+                        editing && editing.key === l.editKey && l.editKey ? (
+                          <InlineEditor
+                            key={l.editKey}
+                            label={l.label}
+                            initial={custom[l.editKey] ?? l.alg ?? ""}
+                            hasCustom={!!custom[l.editKey]}
+                            verify={(d) => (l.want ? verifyAgainst(d, l.want) : verifyCustom(ctx, x, undefined, d))}
+                            onSave={(d) => {
+                              setCustomAlg(l.editKey, d);
+                              setEditing(null);
+                            }}
+                            onReset={() => {
+                              setCustomAlg(l.editKey, null);
+                              setEditing(null);
+                            }}
+                            onCancel={() => setEditing(null)}
+                          />
+                        ) : (
+                          <span
+                            key={l.editKey || l.label}
+                            className={l.editKey ? "alg-editable" : undefined}
+                            title={l.editKey ? "Click to edit" : undefined}
+                            onClick={(e) => {
+                              if (!l.editKey) return;
+                              e.stopPropagation();
+                              setSel({ x });
+                              setEditing({ key: l.editKey });
+                            }}
+                          >
+                            {l.label && <span className="muted">{l.label} </span>}
+                            <span style={{ color: ca.main ? "var(--accent)" : undefined }}>{l.display}</span>
+                            {!ca.main && custom[l.editKey] && <span className="pill" style={{ color: "var(--accent)", marginLeft: 6 }}>mine</span>}
                           </span>
-                        ))
+                        ),
                       )}
                     </span>
                     <span className="row" style={{ gap: 6 }}>
                       {custom[k] && <span className="pill" style={{ color: "var(--accent)" }}>mine</span>}
                       {learned[k] && <span style={{ color: "var(--green)" }}><Icons.Check /></span>}
                     </span>
-                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -272,5 +318,68 @@ export default function AlgorithmsView() {
       </div>
       {toast && <div className="toast" role="status">{toast}</div>}
     </PageLayout>
+  );
+}
+
+/** A one-line alg editor that checks the alg on a virtual cube before saving. */
+function InlineEditor({ label, initial, hasCustom, verify, onSave, onReset, onCancel }: {
+  label?: string; initial: string; hasCustom: boolean;
+  verify: (alg: string) => string | null; onSave: (alg: string) => void; onReset: () => void; onCancel: () => void;
+}) {
+  const [draft, setDraft] = useState(initial);
+  const [err, setErr] = useState<string | null>(null);
+  const save = () => {
+    const d = draft.trim();
+    if (!d) return onReset();
+    if (d === initial.trim() && !hasCustom) return onCancel();
+    const e = verify(d);
+    if (e) setErr(e);
+    else onSave(d);
+  };
+  return (
+    <span className="stack" style={{ gap: 4 }} onClick={(e) => e.stopPropagation()}>
+      <span className="row" style={{ gap: 6, flexWrap: "nowrap" }}>
+        {label && <span className="muted">{label}</span>}
+        <input
+          className="input mono small"
+          autoFocus
+          value={draft}
+          aria-label={label ? `${label} alg` : "Alg"}
+          aria-invalid={!!err}
+          spellCheck={false}
+          autoComplete="off"
+          style={{ flex: 1, minWidth: 0, height: 32, padding: "0 8px", ...(err ? { borderColor: "var(--red)" } : {}) }}
+          onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            setErr(null);
+          }}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === "Enter") {
+              e.preventDefault();
+              save();
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              onCancel();
+            }
+          }}
+        />
+      </span>
+      <span className="row" style={{ gap: 4, fontFamily: "var(--font-sans)" }}>
+        <button type="button" className="btn small primary" onClick={save}>
+          <Icons.Check /> Save
+        </button>
+        <button type="button" className="btn small ghost" onClick={onCancel}>
+          Cancel
+        </button>
+        {hasCustom && (
+          <button type="button" className="btn small ghost danger" onClick={onReset}>
+            Reset to default
+          </button>
+        )}
+      </span>
+      {err && <span className="small" style={{ color: "var(--red)", fontFamily: "var(--font-sans)" }}>{err}</span>}
+    </span>
   );
 }

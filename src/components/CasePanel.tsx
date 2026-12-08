@@ -33,7 +33,7 @@ export default function CasePanel({ ctx, x, y, scheme, preview, editable = true 
 
   const key = caseKey(ctx, x, y);
   const customAlg = custom[key];
-  const halfCustom = ctx.method === "orozco" && y === undefined ? `${custom[key + "|first"] ?? ""}|${custom[key + "|second"] ?? ""}` : "";
+  const halfCustom = (ctx.method === "orozco" || ctx.method === "m2") && y === undefined ? `${custom[key + "|first"] ?? ""}|${custom[key + "|second"] ?? ""}` : "";
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const ca = useMemo(() => caseAlg(ctx, x, y), [key, customAlg, halfCustom]);
   const view = preview ?? { x, y };
@@ -52,7 +52,7 @@ export default function CasePanel({ ctx, x, y, scheme, preview, editable = true 
   const title = [x, y].filter((v) => v !== undefined).map((i) => scheme[i!]).join("");
   const names = [x, y].filter((v) => v !== undefined).map((i) => stickerName(i!)).join(" → ");
   const times = drill[key];
-  const canCustom = editable && (y !== undefined || ctx.method === "op");
+  const canCustom = editable && (y !== undefined || ((ctx.method === "op" || ctx.method === "m2") && !!ca.main));
 
   return (
     <div className="stack" style={{ gap: 14 }}>

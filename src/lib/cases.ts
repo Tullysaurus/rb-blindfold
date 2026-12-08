@@ -1,6 +1,6 @@
 import type { Highlight } from "./cube/colors";
 import {
-  M2_PERM, METHOD_KIND, customKey, m2Helper, m2OpAlg, opDefaultAlg, opTargetAlg, orozcoHalfKey, orozcoLetter, pairAlg,
+  M2_PERM, METHOD_KIND, customKey, m2HalfKey, m2Helper, m2OpAlg, opDefaultAlg, opTargetAlg, orozcoHalfKey, orozcoLetter, pairAlg,
   type Alg, type BufferConfig, type MethodConfig, type MethodId,
 } from "./cube/methods";
 import { STICKERS, TYPE_OF, pieceStickers, samePiece, solved, type LetterScheme, type PieceType, type State } from "./cube/model";
@@ -43,7 +43,7 @@ export interface Extra {
   want?: number[];
 }
 
-function m2Ops(b: number, t: number) {
+export function m2Ops(b: number, t: number) {
   const h = m2Helper(b);
   const Z = composePerm(invertPerm(swapPerm(b, h)), M2_PERM);
   const first = composePerm(swapPerm(b, t), Z);
@@ -59,8 +59,17 @@ export function caseAlg(ctx: Ctx, x: number, y?: number): CaseAlg {
     if (method === "op") return { main: opTargetAlg(type, cfg.buffer, cfg.helper!, x), extra: [] };
     if (method === "m2") {
       const { first, second } = m2Ops(cfg.buffer, x);
-      const a = m2OpAlg(cfg.buffer, x, first), b2 = m2OpAlg(cfg.buffer, x, second);
-      return { main: a, extra: a.alg !== b2.alg ? [{ label: "As the 2nd letter of a pair", alg: b2 }] : [] };
+      const a = m2OpAlg(cfg.buffer, x, first);
+      // most targets: one alg works in either position of a pair
+      if (effectKey(first) === effectKey(second)) return { main: a, extra: [] };
+      // M-slice targets: the slice is flipped after an odd number of M2s, so the 2nd letter needs its own alg
+      return {
+        main: null,
+        extra: [
+          { label: "First in pair", alg: a, key: m2HalfKey(cfg.buffer, x, "first"), want: first },
+          { label: "Second in pair", alg: m2OpAlg(cfg.buffer, x, second), key: m2HalfKey(cfg.buffer, x, "second"), want: second },
+        ],
+      };
     }
     if (y === undefined) {
       if (method === "orozco") {
@@ -119,6 +128,10 @@ export function verifyCustom(ctx: Ctx, x: number, y: number | undefined, alg: st
   else if (ctx.method === "op") {
     const def = opDefaultAlg(ctx.type, ctx.cfg.buffer, ctx.cfg.helper!, x);
     want = algPerm(def.alg);
+  } else if (ctx.method === "m2") {
+    const { first, second } = m2Ops(ctx.cfg.buffer, x);
+    if (effectKey(first) !== effectKey(second)) return "This target needs separate algs for the 1st and 2nd letter of a pair.";
+    want = first;
   } else return "Custom algs aren't supported for this method.";
   return verifyAgainst(alg, want);
 }

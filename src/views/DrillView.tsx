@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { HIDDEN_TIME, HideTimerToggle } from "@/components/blocks";
 import Cube3D from "@/components/Cube3D";
 import { PageLayout } from "@/components/Shell";
 import { Card, Hr, Kbd, Label, Seg, Select, Toggle } from "@/components/ui";
@@ -182,6 +183,7 @@ export default function DrillView() {
       <Hr />
       <Toggle label="Show the case on the cube" checked={showCube} onChange={setShowCube} />
       <Toggle label="Always show the alg" checked={autoAlg} onChange={setAutoAlg} />
+      <HideTimerToggle />
       <div className="hide-mobile" style={{ marginTop: "auto", display: "grid", gridTemplateColumns: "auto 1fr", gap: "8px 10px", alignItems: "center", fontSize: 13, color: "var(--muted)" }}>
         <Kbd>Space</Kbd>
         <span>Start timer / stop and next</span>
@@ -225,7 +227,7 @@ export default function DrillView() {
                   {scheme[cur.x]}
                   {cur.y !== undefined ? scheme[cur.y] : ""}
                 </span>
-                <span className="mono" style={{ fontSize: 28, color: armed ? "var(--green)" : running ? "var(--text)" : "var(--muted)" }}>{fmtMs(running ? now - t0 : 0)}</span>
+                <span className="mono" style={{ fontSize: 28, color: armed ? "var(--green)" : running ? "var(--text)" : "var(--muted)" }}>{running && settings.timer.hide ? HIDDEN_TIME : fmtMs(running ? now - t0 : 0)}</span>
                 <span className="small muted">{running ? "Do it on your cube, then Space (or tap) to stop" : "Set up the case, then press Space or tap to start the timer"}</span>
               </button>
               {showCube && hl && (

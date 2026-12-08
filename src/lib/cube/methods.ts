@@ -56,6 +56,7 @@ export function setCustomAlgs(map: Record<string, string>) {
   CUSTOM = map;
   pairCache.clear();
   opTargetCache.clear();
+  m2CustomCache.clear();
 }
 export const customKey = (method: MethodId, type: PieceType, cfg: BufferConfig, x: number, y?: number) =>
   [method, type, cfg.buffer, cfg.helper ?? "-", x, y ?? "-"].join("|");
@@ -172,6 +173,28 @@ function m2Setup(buffer: number, t: number): string | null {
  * Regular targets use [setup: M2]; M-slice targets use a commutator followed by M2.
  */
 export function m2OpAlg(buffer: number, t: number, op: Perm): Alg {
+  const mine = m2Custom(buffer, t, op);
+  if (mine) return mine;
+  return m2DefaultOpAlg(buffer, t, op);
+}
+/** Custom-alg key for an M2 target's 1st/2nd-letter variant (only used when the two differ). */
+export const m2HalfKey = (buffer: number, t: number, half: "first" | "second") => customKey("m2", "edge", { buffer }, t) + "|" + half;
+const m2CustomCache = new Map<string, Alg | null>();
+/** The user's alg for this M2 target, if one of theirs has exactly the required effect. */
+function m2Custom(buffer: number, t: number, op: Perm): Alg | null {
+  const want = effectKey(op);
+  const k = `${buffer}-${t}-${want}`;
+  if (m2CustomCache.has(k)) return m2CustomCache.get(k)!;
+  const base = customKey("m2", "edge", { buffer }, t);
+  let r: Alg | null = null;
+  for (const key of [base, m2HalfKey(buffer, t, "first"), m2HalfKey(buffer, t, "second")]) {
+    r = customFor(key, op);
+    if (r) break;
+  }
+  m2CustomCache.set(k, r);
+  return r;
+}
+export function m2DefaultOpAlg(buffer: number, t: number, op: Perm): Alg {
   const setup = m2Setup(buffer, t);
   if (setup !== null) {
     const a = setup ? `[${setup}: M2]` : "M2";

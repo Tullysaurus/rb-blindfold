@@ -29,6 +29,8 @@ export interface Settings {
   practice: { stepBy: "target" | "pair"; animate: boolean; hoverPreview: boolean };
   memorize: { lettersCube: boolean; lettersNet: boolean; showCube: boolean; view: CubeView };
   solve: { holdMs: number; hideScramble: boolean };
+  /** hide the running time in Memorize, Drill and Solve (shown again once you stop) */
+  timer: { hide: boolean };
 }
 
 export interface SolveRecord {
@@ -93,6 +95,7 @@ export function defaultSettings(): Settings {
     practice: { stepBy: "target", animate: true, hoverPreview: true },
     memorize: { lettersCube: false, lettersNet: false, showCube: true, view: "3d" },
     solve: { holdMs: 300, hideScramble: true },
+    timer: { hide: false },
   };
 }
 

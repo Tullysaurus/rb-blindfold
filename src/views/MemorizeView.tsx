@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CubeViewBlock, MethodsBlock, ScrambleBar, ScrambleBlock } from "@/components/blocks";
+import { CubeViewBlock, HIDDEN_TIME, HideTimerToggle, MethodsBlock, ScrambleBar, ScrambleBlock } from "@/components/blocks";
 import Cube3D from "@/components/Cube3D";
 import NetView from "@/components/NetView";
 import { PageLayout } from "@/components/Shell";
@@ -242,6 +242,8 @@ export default function MemorizeView() {
       <Hr />
       <CubeViewBlock lettersKey="memorize" />
       <Hr />
+      <HideTimerToggle />
+      <Hr />
       <div className="label">Your memo</div>
       <div className="stat-grid" style={{ gridTemplateColumns: "1fr 1fr" }}>
         <div className="stat">
@@ -270,7 +272,7 @@ export default function MemorizeView() {
           title={phase === "ready" ? "Get ready" : phase === "memo" ? "Memorize" : phase === "recall" ? "Recall" : gaveUp ? "Answer" : "Correct"}
           aside={
             <span className="mono" style={{ fontSize: 15, color: phase === "memo" ? "var(--accent)" : "var(--muted)" }}>
-              {fmtMs(elapsed)}
+              {phase === "memo" && settings.timer.hide ? HIDDEN_TIME : fmtMs(elapsed)}
             </span>
           }
         >

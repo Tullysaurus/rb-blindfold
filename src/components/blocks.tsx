@@ -50,6 +50,16 @@ export function MethodsBlock() {
   );
 }
 
+/** Placeholder shown instead of a running time when the timer is hidden. */
+export const HIDDEN_TIME = "···";
+
+/** Toggle for hiding the running timer (one setting shared by every mode). */
+export function HideTimerToggle() {
+  const hide = useApp((s) => s.settings.timer.hide);
+  const update = useApp((s) => s.updateSettings);
+  return <Toggle label="Hide the timer while timing" hint="Your time is still recorded and shown when you stop." checked={hide} onChange={(v) => update((s) => void (s.timer.hide = v))} />;
+}
+
 export function ScrambleBlock() {
   const sc = useApp((s) => s.settings.scramble);
   const update = useApp((s) => s.updateSettings);

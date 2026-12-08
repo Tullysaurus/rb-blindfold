@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CORNER_METHODS, EDGE_METHODS } from "@/components/blocks";
+import { CORNER_METHODS, EDGE_METHODS, HideTimerToggle } from "@/components/blocks";
 import NetView from "@/components/NetView";
 import { PageLayout } from "@/components/Shell";
 import { Card, Icons, Seg, Select, Toggle } from "@/components/ui";
@@ -190,6 +190,11 @@ export default function SettingsView() {
             <Range label="Hover delay" unit="ms" min={0} max={1000} step={50} value={settings.cube.hoverDelay} onChange={(v) => update((s) => void (s.cube.hoverDelay = v))} />
           </Card>
         </div>
+
+        <Card title="Timer">
+          <HideTimerToggle />
+          <p className="tiny muted" style={{ margin: 0 }}>Applies to Memorize, Drill and Solve. Each of those pages has the same switch in its sidebar.</p>
+        </Card>
 
         <Card title="Your data" aside="Stored in this browser">
           <p className="small muted" style={{ margin: 0 }}>

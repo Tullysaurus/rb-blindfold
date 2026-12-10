@@ -1,11 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CORNER_METHODS, EDGE_METHODS, HideTimerToggle } from "@/components/blocks";
+import InlineEditor from "@/components/InlineEditor";
 import NetView from "@/components/NetView";
 import { PageLayout } from "@/components/Shell";
 import { Card, Icons, Seg, Select, Toggle } from "@/components/ui";
-import { HAS_HELPER, m2Helper, validateConfig, type BufferConfig, type CornerMethod, type EdgeMethod, type MethodId } from "@/lib/cube/methods";
+import { editText, verifyAgainst } from "@/lib/cases";
+import {
+  HAS_HELPER, METHOD_NAMES, m2Helper, validateConfig, validateParitySwap,
+  type BufferConfig, type CornerMethod, type EdgeMethod, type EdgeParityConfig, type MethodId,
+} from "@/lib/cube/methods";
+import { checkParitySwap, defaultParitySwap, parityCases, paritySwapKey } from "@/lib/cube/solution";
 import { STICKERS, TYPE_OF, samePiece, solved, speffz, stickerName, type PieceType } from "@/lib/cube/model";
 import { useApp, type CubeView, type ScrambleType } from "@/lib/store";
 
@@ -55,7 +61,122 @@ function MethodRow({ type, method, label, active }: { type: PieceType; method: M
           {err}
         </span>
       )}
+      {type === "edge" && <EdgeParityRow method={method as EdgeMethod} />}
     </div>
+  );
+}
+
+/** Per edge method: account for parity by swapping two edges in the memo. */
+function EdgeParityRow({ method }: { method: EdgeMethod }) {
+  const saved = useApp((s) => s.settings.methods.edgeParity[method]);
+  const scheme = useApp((s) => s.settings.scheme);
+  const update = useApp((s) => s.updateSettings);
+  const [draft, setDraft] = useState<EdgeParityConfig>(saved);
+  const err = validateParitySwap(draft.swap);
+  const opts = stickersOf("edge").map((i) => [String(i), `${stickerName(i)} · ${scheme[i] ?? "?"}`] as [string, string]);
+  const save = (c: EdgeParityConfig) => {
+    setDraft(c);
+    if (!validateParitySwap(c.swap)) update((s) => void (s.methods.edgeParity[method] = c));
+  };
+  return (
+    <div className="stack" style={{ gridColumn: "1 / -1", gap: 8 }}>
+      <Toggle
+        label="Account for parity"
+        hint="With parity, trace the edges as if these two were swapped, so the edges pair up evenly and parity becomes part of the corner alg."
+        checked={draft.account}
+        onChange={(v) => save({ ...draft, account: v })}
+      />
+      {draft.account && (
+        <div className="grid-2" style={{ gap: 10 }}>
+          <Select id={`parity-${method}-a`} label="Swap" value={String(draft.swap[0])} options={opts} onChange={(v) => save({ ...draft, swap: [Number(v), draft.swap[1]] })} />
+          <Select id={`parity-${method}-b`} label="With" value={String(draft.swap[1])} options={opts} onChange={(v) => save({ ...draft, swap: [draft.swap[0], Number(v)] })} />
+        </div>
+      )}
+      {draft.account && err && <span className="small" style={{ color: "var(--red)" }}>{err}</span>}
+    </div>
+  );
+}
+
+/** The parity algs for the methods in use, each replaceable with the user's own. */
+function ParityCard() {
+  const m = useApp((s) => s.settings.methods);
+  const scheme = useApp((s) => s.settings.scheme);
+  const custom = useApp((s) => s.customAlgs);
+  const setCustomAlg = useApp((s) => s.setCustomAlg);
+  const [editing, setEditing] = useState<string | null>(null);
+  const ep = m.edgeParity[m.edgeMethod];
+  const eb = m.edges[m.edgeMethod].buffer;
+  const cb = m.corners[m.cornerMethod].buffer;
+  const rows = useMemo(() => {
+    try {
+      if (ep.account) {
+        return {
+          rows: parityCases(m).map((c) => ({
+            key: c.key,
+            label: c.targets.map((t) => scheme[t] ?? "?").join(" "),
+            sub: c.targets.map((t) => stickerName(t)).join(", "),
+            def: { display: c.def.map((s) => s.display).join(" · "), edit: c.def.map((s) => editText(s)).join(" ") },
+            verify: (a: string) => verifyAgainst(a, c.want),
+          })).sort((a, b) => a.label.localeCompare(b.label)),
+          error: null,
+        };
+      }
+      const d = defaultParitySwap(eb, cb);
+      return {
+        rows: [{ key: paritySwapKey(eb, cb), label: "Swap", sub: "then commutators for the rest", def: { display: d.display, edit: editText(d) }, verify: checkParitySwap }],
+        error: null,
+      };
+    } catch (e) {
+      return { rows: [], error: (e as Error).message };
+    }
+    // custom algs don't change the defaults
+  }, [m, ep.account, eb, cb, scheme]);
+  return (
+    <Card title={<span id="parity">Parity algs</span>} aside={`${METHOD_NAMES[m.edgeMethod]} edges · ${METHOD_NAMES[m.cornerMethod]} corners`}>
+      <p className="small muted" style={{ margin: 0 }}>
+        {ep.account
+          ? `Parity is accounted for in the edge memo (${stickerName(ep.swap[0])} and ${stickerName(ep.swap[1])} swapped), so each last corner target has its own parity alg. Click an alg to use your own; it is checked on a virtual cube.`
+          : "Parity isn't accounted for in the memo: a parity swap alg is done, then commutators fix the rest. Click the alg to use your own; it must swap an odd number of edges and of corners. Turn on \u201cAccount for parity\u201d on the edge method to get one alg per case instead."}
+      </p>
+      {rows.error && <span className="small" style={{ color: "var(--red)" }}>{rows.error}</span>}
+      {!rows.error && rows.rows.length === 0 && <span className="small muted">These methods need no parity alg with this swap.</span>}
+      <div className="stack" style={{ gap: 6 }}>
+        {rows.rows.map((r) => {
+          const mine = custom[r.key];
+          return (
+            <div key={r.key} style={{ display: "grid", gridTemplateColumns: "minmax(64px, 120px) 1fr", gap: 12, alignItems: "center", padding: "8px 12px", borderRadius: 9, border: "1px solid var(--border)", background: "var(--bg)" }}>
+              <span className="stack" style={{ gap: 2 }}>
+                <span className="mono" style={{ fontWeight: 700 }}>{r.label}</span>
+                <span className="tiny muted">{r.sub}</span>
+              </span>
+              <span className="mono small" style={{ overflowWrap: "anywhere" }}>
+                {editing === r.key ? (
+                  <InlineEditor
+                    initial={mine ?? r.def.edit}
+                    hasCustom={!!mine}
+                    verify={r.verify}
+                    onSave={(d) => {
+                      setCustomAlg(r.key, d);
+                      setEditing(null);
+                    }}
+                    onReset={() => {
+                      setCustomAlg(r.key, null);
+                      setEditing(null);
+                    }}
+                    onCancel={() => setEditing(null)}
+                  />
+                ) : (
+                  <span className="alg-editable" title="Click to edit" role="button" tabIndex={0} onClick={() => setEditing(r.key)} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), setEditing(r.key))}>
+                    <span style={{ color: mine ? "var(--accent)" : undefined }}>{mine ?? r.def.display}</span>
+                    {mine && <span className="pill" style={{ color: "var(--accent)", marginLeft: 6 }}>mine</span>}
+                  </span>
+                )}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </Card>
   );
 }
 
@@ -124,7 +245,7 @@ export default function SettingsView() {
             <div className="stack">
               <Select id="set-edge" label="Edge method in use" value={m.edgeMethod} options={EDGE_METHODS} onChange={(v) => update((s) => void (s.methods.edgeMethod = v))} />
               {EDGE_METHODS.map(([id, name]) => (
-                <MethodRow key={id + JSON.stringify(m.edges[id])} type="edge" method={id} label={name} active={m.edgeMethod === id} />
+                <MethodRow key={id + JSON.stringify(m.edges[id]) + JSON.stringify(m.edgeParity[id])} type="edge" method={id} label={name} active={m.edgeMethod === id} />
               ))}
             </div>
             <div className="stack">
@@ -135,9 +256,11 @@ export default function SettingsView() {
             </div>
           </div>
           <p className="tiny muted" style={{ margin: 0 }}>
-            Execution order follows the methods: with Old Pochmann corners, edges are solved first; otherwise corners go first when edges use Old Pochmann. Parity is placed where your methods need it.
+            Execution order follows the methods: with Old Pochmann corners, edges are solved first; otherwise corners go first when edges use Old Pochmann. Parity is placed where your methods need it, or folded into the edge memo when you account for it.
           </p>
         </Card>
+
+        <ParityCard />
 
         <Card title="Letter scheme" aside="Speffz by default">
           <p className="small muted" style={{ margin: 0 }}>

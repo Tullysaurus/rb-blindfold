@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CubeViewBlock, HIDDEN_TIME, HideTimerToggle, MethodsBlock, ScrambleBar, ScrambleBlock } from "@/components/blocks";
 import Cube3D from "@/components/Cube3D";
 import NetView from "@/components/NetView";
@@ -9,7 +9,8 @@ import SolutionPlayer from "@/components/SolutionPlayer";
 import { Card, Hr, Icons, Kbd } from "@/components/ui";
 import { useKey } from "@/hooks/useKey";
 import { TYPE_OF, type LetterScheme, type PieceType } from "@/lib/cube/model";
-import { memoSolvesType, trace } from "@/lib/cube/trace";
+import { defaultMemo, relabelSwap } from "@/lib/cube/solution";
+import { memoSolvesType } from "@/lib/cube/trace";
 import { breakOrder, fmtMs, solve } from "@/lib/practice";
 import { useScramble } from "@/lib/scramble/client";
 import { useApp } from "@/lib/store";
@@ -75,11 +76,17 @@ export default function MemorizeView() {
   const reference = useMemo(() => {
     if (!scramble) return null;
     const bo = breakOrder(scheme);
-    return {
-      corner: trace(scramble.state, "corner", cb, bo).targets,
-      edge: trace(scramble.state, "edge", eb, bo).targets,
-    };
-  }, [scramble, scheme, cb, eb]);
+    const d = defaultMemo(scramble.state, m, bo);
+    return { corner: d.corners, edge: d.edges };
+  }, [scramble, scheme, m]);
+  /** a memo is right if it solves the pieces, or (edges, parity accounted for) solves them with the parity edges swapped */
+  const memoOk = useCallback((type: PieceType, p: number[]) => {
+    if (!scramble) return false;
+    const buffer = type === "edge" ? eb : cb;
+    if (memoSolvesType(scramble.state, type, buffer, p)) return true;
+    const ep = m.edgeParity[m.edgeMethod];
+    return type === "edge" && ep.account && p.length % 2 === 0 && memoSolvesType(relabelSwap(scramble.state, ep.swap[0], ep.swap[1]), "edge", eb, p);
+  }, [scramble, m, eb, cb]);
 
   const startMemo = () => {
     if (phase !== "ready" || !scramble) return;
@@ -102,8 +109,7 @@ export default function MemorizeView() {
     let allOk = true;
     for (const type of types) {
       const p = parsed(type);
-      const buffer = type === "edge" ? eb : cb;
-      const ok = !!p && memoSolvesType(scramble.state, type, buffer, p);
+      const ok = !!p && memoOk(type, p);
       st[type] = ok ? "right" : "wrong";
       if (!ok) {
         allOk = false;
@@ -152,11 +158,11 @@ export default function MemorizeView() {
   const userMemo = useMemo(() => {
     if (!scramble || gaveUp) return undefined;
     const c = parseMemo(text.corner, "corner", scheme), e = parseMemo(text.edge, "edge", scheme);
-    const cOk = !!c && memoSolvesType(scramble.state, "corner", cb, c);
-    const eOk = !!e && memoSolvesType(scramble.state, "edge", eb, e);
+    const cOk = !!c && memoOk("corner", c);
+    const eOk = !!e && memoOk("edge", e);
     if (!reference) return undefined;
     return { corners: cOk ? c! : reference.corner, edges: eOk ? e! : reference.edge };
-  }, [scramble, gaveUp, text, scheme, cb, eb, reference]);
+  }, [scramble, gaveUp, text, scheme, memoOk, reference]);
   const review = useMemo(
     () => (phase === "review" && scramble ? solve(scramble.state, m, scheme, userMemo) : null),
     [phase, scramble, m, scheme, userMemo],

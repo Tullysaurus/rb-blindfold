@@ -11,11 +11,18 @@ export interface BufferConfig {
   buffer: number; // sticker index
   helper?: number; // sticker index (OP, Orozco, Eka); for M2 derived
 }
+/** Accounting for parity in the edge memo: trace as if these two edges were swapped. */
+export interface EdgeParityConfig {
+  account: boolean;
+  /** two edge stickers whose pieces are treated as swapped (aligned sticker to sticker) */
+  swap: [number, number];
+}
 export interface MethodConfig {
   edgeMethod: EdgeMethod;
   cornerMethod: CornerMethod;
   edges: Record<EdgeMethod, BufferConfig>;
   corners: Record<CornerMethod, BufferConfig>;
+  edgeParity: Record<EdgeMethod, EdgeParityConfig>;
 }
 
 export const METHOD_NAMES: Record<string, string> = { op: "Old Pochmann", m2: "M2", orozco: "Orozco", eka: "Eka", "3style": "3-Style" };
@@ -39,7 +46,22 @@ export function defaultMethodConfig(): MethodConfig {
       orozco: { buffer: s("UFR"), helper: s("UBR") },
       "3style": { buffer: s("UFR") },
     },
+    edgeParity: {
+      op: { account: false, swap: [s("UB"), s("UL")] },
+      m2: { account: false, swap: [s("UB"), s("UL")] },
+      orozco: { account: false, swap: [s("UF"), s("UR")] },
+      eka: { account: false, swap: [s("UF"), s("UR")] },
+      "3style": { account: false, swap: [s("UF"), s("UR")] },
+    },
   };
+}
+
+/** Error message for an edge-parity swap, or null if it is usable. */
+export function validateParitySwap(swap: [number, number]): string | null {
+  const [a, b] = swap;
+  if (TYPE_OF[a] !== "edge" || TYPE_OF[b] !== "edge") return "Both stickers must be edges.";
+  if (samePiece(a, b)) return "Pick two different edges.";
+  return null;
 }
 
 /** A computed alg: `alg` is fully parseable, `display` may name perms (T*, Y*). */
@@ -64,6 +86,10 @@ export const customKey = (method: MethodId, type: PieceType, cfg: BufferConfig, 
 export function hasCustomPair(method: MethodId, type: PieceType, cfg: BufferConfig, x: number, y: number): boolean {
   return !!customFor(customKey(method, type, cfg, x, y), pairEffect(cfg.buffer, x, y));
 }
+/** The user's alg saved under `key`, if it has exactly the effect `want`. */
+export const customAlgFor = (key: string, want: Perm) => customFor(key, want);
+/** The raw custom alg saved under `key` (unchecked). */
+export const rawCustomAlg = (key: string): string | undefined => CUSTOM[key];
 function customFor(key: string, want: Perm): Alg | null {
   const a = CUSTOM[key];
   if (!a) return null;

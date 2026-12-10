@@ -1,11 +1,11 @@
 import { CENTERS, PIECE_OF, TYPE_OF, isSolved, pieceStickers, samePiece, solved, type PieceType, type State } from "./model";
 import { algPerm, applyPerm, composePerm, effectKey, identity, invertPerm, type Perm } from "./moves";
 import {
-  M2_PERM, METHOD_KIND, MethodError, hasCustomPair, m2Helper, m2OpAlg, opTargetAlg, orozcoHalves, pairAlg, threeStylePair,
+  M2_PERM, METHOD_KIND, MethodError, customAlgFor, hasCustomPair, rawCustomAlg, m2Helper, m2OpAlg, opTargetAlg, orozcoHalves, pairAlg, threeStylePair,
   type Alg, type BufferConfig, type MethodConfig, type MethodId,
 } from "./methods";
 import { findConjugate, lookupEffect } from "./search";
-import { swapPerm, trace } from "./trace";
+import { applySwap, swapPerm, trace } from "./trace";
 
 export interface Step {
   kind: "edge" | "corner" | "parity";
@@ -24,6 +24,8 @@ export interface Phase {
   kind: "edge" | "corner" | "parity";
   method: MethodId | "parity";
   steps: Step[];
+  /** parity phases: the effect the steps must have */
+  want?: number[];
 }
 export interface Solution {
   memo: { edges: number[]; corners: number[] };
@@ -115,13 +117,18 @@ const permParity = (p: Perm, type: PieceType) => {
  * Steps whose combined effect is exactly P (P must keep centers fixed or be fixable by a slice move).
  * Uses one parity alg if needed, then commutators from the given buffers.
  */
-export function realize(P: number[], edgeBuffer: number, cornerBuffer: number, title = "Parity"): Step[] {
+export function realize(P: number[], edgeBuffer: number, cornerBuffer: number, title = "Parity", useCustom = true): Step[] {
   const steps: Step[] = [];
   let R = P;
   if (effectKey(R) === "") return steps;
+  const one = (a: { alg: string; display: string }): Step[] => [{ kind: "parity", targets: [], buffer: -1, alg: a.alg, display: a.display, title }];
+  // the user's alg for exactly this parity case
+  const mine = useCustom ? customAlgFor(parityCaseKey(R), R) : null;
+  if (mine) return one(mine);
+  const mySwap = useCustom ? customParitySwap(edgeBuffer, cornerBuffer) : null;
   // exact match first: a single conjugated parity alg / perm
-  const direct = findConjugate(R);
-  if (direct) return [{ kind: "parity", targets: [], buffer: -1, alg: direct.alg, display: direct.display, title }];
+  const direct = mySwap ? null : findConjugate(R);
+  if (direct) return one(direct);
   // centers displaced (M2 residue): undo with the slice move
   if (CENTERS.some((c) => R[c] !== c)) {
     for (const m of ["M2", "M", "M'", "E2", "S2", "E", "E'", "S", "S'"]) {
@@ -136,7 +143,7 @@ export function realize(P: number[], edgeBuffer: number, cornerBuffer: number, t
   }
   if (permParity(R, "edge") === 1) {
     // a parity alg that swaps the edge buffer with something and the corner buffer with something
-    const pi = findParitySwap(edgeBuffer, cornerBuffer);
+    const pi = mySwap ?? findParitySwap(edgeBuffer, cornerBuffer);
     steps.push({ kind: "parity", targets: [], buffer: -1, alg: pi.alg, display: pi.display, title });
     R = composePerm(invertPerm(algPerm(pi.alg)), R);
   }
@@ -152,6 +159,31 @@ export function realize(P: number[], edgeBuffer: number, cornerBuffer: number, t
   }
   return steps;
 }
+
+/** Custom-alg key for one parity case (the exact effect the parity step must have). */
+export const parityCaseKey = (want: Perm) => "parity|" + effectKey(want);
+/** Custom-alg key for the parity swap used when parity isn't accounted for in the memo. */
+export const paritySwapKey = (eb: number, cb: number) => `parity-swap|${eb}|${cb}`;
+
+/** Error message for a parity swap alg, or null if it can stand in for the default. */
+export function checkParitySwap(alg: string): string | null {
+  let p: number[];
+  try {
+    p = algPerm(alg);
+  } catch (e) {
+    return (e as Error).message;
+  }
+  if (CENTERS.some((c) => p[c] !== c)) return "It must not move the centers.";
+  if (permParity(p, "edge") !== 1 || permParity(p, "corner") !== 1) return "It must swap an odd number of edges and of corners (e.g. one edge swap and one corner swap).";
+  return null;
+}
+function customParitySwap(eb: number, cb: number): { alg: string; display: string } | null {
+  const a = rawCustomAlg(paritySwapKey(eb, cb));
+  if (!a || checkParitySwap(a)) return null;
+  return { alg: a, display: a };
+}
+/** The built-in parity swap for these buffers. */
+export const defaultParitySwap = (eb: number, cb: number) => findParitySwap(eb, cb);
 
 const paritySwapCache = new Map<string, { alg: string; display: string }>();
 function findParitySwap(eb: number, cb: number) {
@@ -180,7 +212,71 @@ function pieceNeighbors(b: number): number[] {
   return [...same, ...rest];
 }
 
+/** The state with the labels of two edge pieces exchanged: tracing it treats those edges as swapped. */
+export function relabelSwap(state: State, a: number, b: number): State {
+  const s = swapPerm(a, b);
+  return state.map((label) => s[label]);
+}
+
+/**
+ * The memo the solver uses: the natural trace, except that with parity accounted for
+ * the edges are traced as if the method's two parity edges were swapped.
+ */
+export function defaultMemo(state: State, cfg: MethodConfig, breakOrder?: number[]): { edges: number[]; corners: number[] } {
+  const eb = cfg.edges[cfg.edgeMethod].buffer;
+  const cb = cfg.corners[cfg.cornerMethod].buffer;
+  const corners = trace(state, "corner", cb, breakOrder).targets;
+  let edges = trace(state, "edge", eb, breakOrder).targets;
+  const ep = cfg.edgeParity?.[cfg.edgeMethod];
+  if (ep?.account && edges.length % 2 === 1 && !samePiece(ep.swap[0], ep.swap[1])) {
+    edges = trace(relabelSwap(state, ep.swap[0], ep.swap[1]), "edge", eb, breakOrder).targets;
+  }
+  return { edges, corners };
+}
+/** The edge memo with parity accounted for, or null if accounting is off or there is no parity. */
+export function accountedEdgeMemo(state: State, cfg: MethodConfig, breakOrder?: number[]): number[] | null {
+  const ep = cfg.edgeParity?.[cfg.edgeMethod];
+  if (!ep?.account) return null;
+  const eb = cfg.edges[cfg.edgeMethod].buffer;
+  if (trace(state, "edge", eb, breakOrder).targets.length % 2 === 0) return null;
+  return trace(relabelSwap(state, ep.swap[0], ep.swap[1]), "edge", eb, breakOrder).targets;
+}
+
+export interface ParityCase {
+  /** last corner targets that lead to this case */
+  targets: number[];
+  want: number[];
+  key: string;
+  /** the generated steps (ignoring custom algs) */
+  def: Step[];
+}
+/**
+ * Every parity case the current methods can produce with parity accounted for in the edge memo:
+ * one per last corner target, merged when several targets need the same alg.
+ */
+export function parityCases(cfg: MethodConfig): ParityCase[] {
+  const cb = cfg.corners[cfg.cornerMethod].buffer;
+  const ep = cfg.edgeParity[cfg.edgeMethod];
+  const acc: MethodConfig = { ...cfg, edgeParity: { ...cfg.edgeParity, [cfg.edgeMethod]: { ...ep, account: true } } };
+  const out = new Map<string, ParityCase>();
+  for (let x = 0; x < 54; x++) {
+    if (TYPE_OF[x] !== "corner" || samePiece(x, cb)) continue;
+    // corners: one swap of the buffer with x; edges: the two parity edges swapped
+    const st = applySwap(applySwap(solved(), cb, x), ep.swap[0], ep.swap[1]);
+    const sol = buildSolution(st, acc, { skipCustomParity: true });
+    const ph = sol.phases.find((p) => p.kind === "parity");
+    if (!ph?.want) continue;
+    const key = parityCaseKey(ph.want);
+    const c = out.get(key);
+    if (c) c.targets.push(x);
+    else out.set(key, { targets: [x], want: ph.want, key, def: ph.steps });
+  }
+  return [...out.values()];
+}
+
 export interface SolveOptions {
+  /** build parity steps from the generated algs only (for listing defaults) */
+  skipCustomParity?: boolean;
   breakOrder?: number[];
   /** use this memo instead of the natural trace (must be valid for the state) */
   memo?: { edges: number[]; corners: number[] };
@@ -190,10 +286,8 @@ export interface SolveOptions {
 export function buildSolution(state: State, cfg: MethodConfig, opts: SolveOptions = {}): Solution {
   const [em, ecfg] = bufferCfg(cfg, "edge");
   const [cm, ccfg] = bufferCfg(cfg, "corner");
-  const memo = opts.memo ?? {
-    edges: trace(state, "edge", ecfg.buffer, opts.breakOrder).targets,
-    corners: trace(state, "corner", ccfg.buffer, opts.breakOrder).targets,
-  };
+  const memo = opts.memo ?? defaultMemo(state, cfg, opts.breakOrder);
+  const useCustom = !opts.skipCustomParity;
   // order: OP corners last (its side effects hit edges); else OP edges last; else edges first
   const edgesFirst = cm === "op" ? true : em === "op" ? false : true;
   const first: PieceType = edgesFirst ? "edge" : "corner";
@@ -218,8 +312,8 @@ export function buildSolution(state: State, cfg: MethodConfig, opts: SolveOption
     const T = applyPerm(solved(), invertPerm(A2));
     const P = permBetween(st, T);
     if (effectKey(P) !== "") {
-      const ps = realize(P, ecfg.buffer, ccfg.buffer, "Parity");
-      phases.push({ kind: "parity", method: "parity", steps: ps });
+      const ps = realize(P, ecfg.buffer, ccfg.buffer, "Parity", useCustom);
+      phases.push({ kind: "parity", method: "parity", steps: ps, want: P });
       run(ps);
     }
   }
@@ -228,8 +322,8 @@ export function buildSolution(state: State, cfg: MethodConfig, opts: SolveOption
 
   if (!isSolved(st)) {
     const P = permBetween(st, solved());
-    const ps = realize(P, ecfg.buffer, ccfg.buffer, "Parity");
-    phases.push({ kind: "parity", method: "parity", steps: ps });
+    const ps = realize(P, ecfg.buffer, ccfg.buffer, "Parity", useCustom);
+    phases.push({ kind: "parity", method: "parity", steps: ps, want: P });
     run(ps);
   }
   const states: State[] = [state];

@@ -10,9 +10,10 @@ const CM: CornerMethod[] = ["op", "orozco", "3style"];
 let seed = 777;
 const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 
-const accounting = (em: EdgeMethod, cm: CornerMethod): MethodConfig => {
+const accounting = (em: EdgeMethod, cm: CornerMethod, which: "edge" | "corner" | "both" = "edge"): MethodConfig => {
   const cfg = { ...defaultMethodConfig(), edgeMethod: em, cornerMethod: cm };
-  cfg.edgeParity[em].account = true;
+  if (which !== "corner") cfg.edgeParity[em].account = true;
+  if (which !== "edge") cfg.cornerParity[cm].account = true;
   return cfg;
 };
 
@@ -38,6 +39,44 @@ describe("accounting for parity in the edge memo", () => {
       for (const c of cases) expect(c.def.length).toBeGreaterThan(0);
     });
   }
+
+  for (const which of ["corner", "both"] as const) for (const em of EM) for (const cm of CM) {
+    it(`${which} swapped: ${em} edges + ${cm} corners`, () => {
+      const cfg = accounting(em, cm, which);
+      for (let n = 0; n < 25; n++) {
+        const st = randomState(rnd);
+        const sol = buildSolution(st, cfg);
+        expect(sol.solved).toBe(true);
+        expect(sol.memo.corners.length % 2).toBe(0);
+        if (which === "both") expect(sol.memo.edges.length % 2).toBe(0);
+      }
+      const cases = parityCases(cfg);
+      // OP edges' T-perm already swaps UFR/UBR: with those corners swapped no parity alg is left
+      if (em === "op" && which === "corner") expect(cases).toHaveLength(0);
+      else expect(cases.length).toBeGreaterThan(0);
+      if (which === "both") expect(cases.length).toBeLessThanOrEqual(1);
+    });
+  }
+
+  it("M2 edges (UF/UR swapped) + Orozco corners (UFR/UBR swapped) end with a Jb perm", () => {
+    const cfg = { ...defaultMethodConfig(), edgeMethod: "m2" as EdgeMethod, cornerMethod: "orozco" as CornerMethod };
+    cfg.edgeParity.m2 = { account: true, swap: [stickerByName("UF"), stickerByName("UR")] };
+    cfg.cornerParity.orozco = { account: true, swap: [stickerByName("UFR"), stickerByName("UBR")] };
+    const cases = parityCases(cfg);
+    expect(cases).toHaveLength(1);
+    expect(cases[0].def.map((s) => s.display)).toEqual(["Jb*"]);
+    let parity = 0;
+    for (let n = 0; n < 60; n++) {
+      const sol = buildSolution(randomState(rnd), cfg);
+      expect(sol.solved).toBe(true);
+      const ph = sol.phases.filter((p) => p.kind === "parity");
+      if (sol.memo.corners.length !== 0 && ph.length) {
+        parity++;
+        expect(ph.flatMap((p) => p.steps.map((s) => s.display))).toEqual(["Jb*"]);
+      }
+    }
+    expect(parity).toBeGreaterThan(5);
+  });
 
   it("uses a custom alg for a parity case", () => {
     const cfg = accounting("3style", "3style");

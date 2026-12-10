@@ -9,9 +9,9 @@ import { Card, Icons, Seg, Select, Toggle } from "@/components/ui";
 import { editText, verifyAgainst } from "@/lib/cases";
 import {
   HAS_HELPER, METHOD_NAMES, m2Helper, validateConfig, validateParitySwap,
-  type BufferConfig, type CornerMethod, type EdgeMethod, type EdgeParityConfig, type MethodId,
+  type BufferConfig, type CornerMethod, type EdgeMethod, type ParitySwapConfig, type MethodId,
 } from "@/lib/cube/methods";
-import { checkParitySwap, defaultParitySwap, parityCases, paritySwapKey } from "@/lib/cube/solution";
+import { checkParitySwap, defaultParitySwap, parityCases, paritySwapFor, paritySwapKey } from "@/lib/cube/solution";
 import { STICKERS, TYPE_OF, samePiece, solved, speffz, stickerName, type PieceType } from "@/lib/cube/model";
 import { useApp, type CubeView, type ScrambleType } from "@/lib/store";
 
@@ -61,35 +61,40 @@ function MethodRow({ type, method, label, active }: { type: PieceType; method: M
           {err}
         </span>
       )}
-      {type === "edge" && <EdgeParityRow method={method as EdgeMethod} />}
+      <ParityRow type={type} method={method} />
     </div>
   );
 }
 
-/** Per edge method: account for parity by swapping two edges in the memo. */
-function EdgeParityRow({ method }: { method: EdgeMethod }) {
-  const saved = useApp((s) => s.settings.methods.edgeParity[method]);
+/** Per method: account for parity by swapping two pieces in that memo. */
+function ParityRow({ type, method }: { type: PieceType; method: MethodId }) {
+  const saved = useApp((s) => (type === "edge" ? s.settings.methods.edgeParity[method as EdgeMethod] : s.settings.methods.cornerParity[method as CornerMethod]));
   const scheme = useApp((s) => s.settings.scheme);
   const update = useApp((s) => s.updateSettings);
-  const [draft, setDraft] = useState<EdgeParityConfig>(saved);
-  const err = validateParitySwap(draft.swap);
-  const opts = stickersOf("edge").map((i) => [String(i), `${stickerName(i)} · ${scheme[i] ?? "?"}`] as [string, string]);
-  const save = (c: EdgeParityConfig) => {
+  const [draft, setDraft] = useState<ParitySwapConfig>(saved);
+  const err = validateParitySwap(draft.swap, type);
+  const opts = stickersOf(type).map((i) => [String(i), `${stickerName(i)} · ${scheme[i] ?? "?"}`] as [string, string]);
+  const save = (c: ParitySwapConfig) => {
     setDraft(c);
-    if (!validateParitySwap(c.swap)) update((s) => void (s.methods.edgeParity[method] = c));
+    if (!validateParitySwap(c.swap, type))
+      update((s) => {
+        if (type === "edge") s.methods.edgeParity[method as EdgeMethod] = c;
+        else s.methods.cornerParity[method as CornerMethod] = c;
+      });
   };
+  const other = type === "edge" ? "corner" : "edge";
   return (
     <div className="stack" style={{ gridColumn: "1 / -1", gap: 8 }}>
       <Toggle
         label="Account for parity"
-        hint="With parity, trace the edges as if these two were swapped, so the edges pair up evenly and parity becomes part of the corner alg."
+        hint={`With parity, trace the ${type}s as if these two were swapped, so they pair up evenly and parity is solved by one alg at the end. Turn it on for the ${other} method too to leave a single parity case (e.g. a Jb perm).`}
         checked={draft.account}
         onChange={(v) => save({ ...draft, account: v })}
       />
       {draft.account && (
         <div className="grid-2" style={{ gap: 10 }}>
-          <Select id={`parity-${method}-a`} label="Swap" value={String(draft.swap[0])} options={opts} onChange={(v) => save({ ...draft, swap: [Number(v), draft.swap[1]] })} />
-          <Select id={`parity-${method}-b`} label="With" value={String(draft.swap[1])} options={opts} onChange={(v) => save({ ...draft, swap: [draft.swap[0], Number(v)] })} />
+          <Select id={`parity-${type}-${method}-a`} label="Swap" value={String(draft.swap[0])} options={opts} onChange={(v) => save({ ...draft, swap: [Number(v), draft.swap[1]] })} />
+          <Select id={`parity-${type}-${method}-b`} label="With" value={String(draft.swap[1])} options={opts} onChange={(v) => save({ ...draft, swap: [draft.swap[0], Number(v)] })} />
         </div>
       )}
       {draft.account && err && <span className="small" style={{ color: "var(--red)" }}>{err}</span>}
@@ -104,20 +109,23 @@ function ParityCard() {
   const custom = useApp((s) => s.customAlgs);
   const setCustomAlg = useApp((s) => s.setCustomAlg);
   const [editing, setEditing] = useState<string | null>(null);
-  const ep = m.edgeParity[m.edgeMethod];
+  const es = paritySwapFor(m, "edge"), cs = paritySwapFor(m, "corner");
   const eb = m.edges[m.edgeMethod].buffer;
   const cb = m.corners[m.cornerMethod].buffer;
+  const accounted = !!(es || cs);
   const rows = useMemo(() => {
     try {
-      if (ep.account) {
+      if (accounted) {
         return {
-          rows: parityCases(m).map((c) => ({
-            key: c.key,
-            label: c.targets.map((t) => scheme[t] ?? "?").join(" "),
-            sub: c.targets.map((t) => stickerName(t)).join(", "),
-            def: { display: c.def.map((s) => s.display).join(" · "), edit: c.def.map((s) => editText(s)).join(" ") },
-            verify: (a: string) => verifyAgainst(a, c.want),
-          })).sort((a, b) => a.label.localeCompare(b.label)),
+          rows: parityCases(m)
+            .map((c) => ({
+              key: c.key,
+              label: c.targets.length ? c.targets.map((t) => scheme[t] ?? "?").join(" ") : "Any",
+              sub: c.targets.length ? `last ${c.type}: ${c.targets.map((t) => stickerName(t)).join(", ")}` : "every parity scramble",
+              def: { display: c.def.map((s) => s.display).join(" · "), edit: c.def.map((s) => editText(s)).join(" ") },
+              verify: (a: string) => verifyAgainst(a, c.want),
+            }))
+            .sort((a, b) => a.label.localeCompare(b.label)),
           error: null,
         };
       }
@@ -129,14 +137,15 @@ function ParityCard() {
     } catch (e) {
       return { rows: [], error: (e as Error).message };
     }
-    // custom algs don't change the defaults
-  }, [m, ep.account, eb, cb, scheme]);
+  }, [m, accounted, eb, cb, scheme]);
+  const swaps = [es, cs].filter((x): x is [number, number] => !!x).map(([a, b]) => `${stickerName(a)} and ${stickerName(b)}`).join(", ");
+  const perCase = es && cs ? "so there's a single parity case" : es ? "so each last corner target has its own parity alg" : "so each last edge target has its own parity alg";
   return (
     <Card title={<span id="parity">Parity algs</span>} aside={`${METHOD_NAMES[m.edgeMethod]} edges · ${METHOD_NAMES[m.cornerMethod]} corners`}>
       <p className="small muted" style={{ margin: 0 }}>
-        {ep.account
-          ? `Parity is accounted for in the edge memo (${stickerName(ep.swap[0])} and ${stickerName(ep.swap[1])} swapped), so each last corner target has its own parity alg. Click an alg to use your own; it is checked on a virtual cube.`
-          : "Parity isn't accounted for in the memo: a parity swap alg is done, then commutators fix the rest. Click the alg to use your own; it must swap an odd number of edges and of corners. Turn on \u201cAccount for parity\u201d on the edge method to get one alg per case instead."}
+        {accounted
+          ? `Parity is accounted for in the memo (${swaps} swapped), ${perCase}. Click an alg to use your own; it is checked on a virtual cube.`
+          : "Parity isn't accounted for in the memo: a parity swap alg is done, then commutators fix the rest. Click the alg to use your own; it must swap an odd number of edges and of corners. Turn on \u201cAccount for parity\u201d on a method to get one alg per case instead."}
       </p>
       {rows.error && <span className="small" style={{ color: "var(--red)" }}>{rows.error}</span>}
       {!rows.error && rows.rows.length === 0 && <span className="small muted">These methods need no parity alg with this swap.</span>}
@@ -251,7 +260,7 @@ export default function SettingsView() {
             <div className="stack">
               <Select id="set-corner" label="Corner method in use" value={m.cornerMethod} options={CORNER_METHODS} onChange={(v) => update((s) => void (s.methods.cornerMethod = v))} />
               {CORNER_METHODS.map(([id, name]) => (
-                <MethodRow key={id + JSON.stringify(m.corners[id])} type="corner" method={id} label={name} active={m.cornerMethod === id} />
+                <MethodRow key={id + JSON.stringify(m.corners[id]) + JSON.stringify(m.cornerParity[id])} type="corner" method={id} label={name} active={m.cornerMethod === id} />
               ))}
             </div>
           </div>

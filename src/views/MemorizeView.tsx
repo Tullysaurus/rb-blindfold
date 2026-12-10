@@ -9,7 +9,7 @@ import SolutionPlayer from "@/components/SolutionPlayer";
 import { Card, Hr, Icons, Kbd } from "@/components/ui";
 import { useKey } from "@/hooks/useKey";
 import { TYPE_OF, type LetterScheme, type PieceType } from "@/lib/cube/model";
-import { defaultMemo, relabelSwap } from "@/lib/cube/solution";
+import { defaultMemo, paritySwapFor, relabelSwap } from "@/lib/cube/solution";
 import { memoSolvesType } from "@/lib/cube/trace";
 import { breakOrder, fmtMs, solve } from "@/lib/practice";
 import { useScramble } from "@/lib/scramble/client";
@@ -79,13 +79,13 @@ export default function MemorizeView() {
     const d = defaultMemo(scramble.state, m, bo);
     return { corner: d.corners, edge: d.edges };
   }, [scramble, scheme, m]);
-  /** a memo is right if it solves the pieces, or (edges, parity accounted for) solves them with the parity edges swapped */
+  /** a memo is right if it solves the pieces, or (parity accounted for) solves them with the parity pieces swapped */
   const memoOk = useCallback((type: PieceType, p: number[]) => {
     if (!scramble) return false;
     const buffer = type === "edge" ? eb : cb;
     if (memoSolvesType(scramble.state, type, buffer, p)) return true;
-    const ep = m.edgeParity[m.edgeMethod];
-    return type === "edge" && ep.account && p.length % 2 === 0 && memoSolvesType(relabelSwap(scramble.state, ep.swap[0], ep.swap[1]), "edge", eb, p);
+    const sw = paritySwapFor(m, type);
+    return !!sw && p.length % 2 === 0 && memoSolvesType(relabelSwap(scramble.state, sw[0], sw[1]), type, buffer, p);
   }, [scramble, m, eb, cb]);
 
   const startMemo = () => {

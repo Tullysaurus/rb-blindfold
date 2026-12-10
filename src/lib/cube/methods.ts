@@ -11,18 +11,20 @@ export interface BufferConfig {
   buffer: number; // sticker index
   helper?: number; // sticker index (OP, Orozco, Eka); for M2 derived
 }
-/** Accounting for parity in the edge memo: trace as if these two edges were swapped. */
-export interface EdgeParityConfig {
+/** Accounting for parity in the memo: trace as if these two pieces were swapped. */
+export interface ParitySwapConfig {
   account: boolean;
-  /** two edge stickers whose pieces are treated as swapped (aligned sticker to sticker) */
+  /** two stickers whose pieces are treated as swapped (aligned sticker to sticker) */
   swap: [number, number];
 }
+export type EdgeParityConfig = ParitySwapConfig;
 export interface MethodConfig {
   edgeMethod: EdgeMethod;
   cornerMethod: CornerMethod;
   edges: Record<EdgeMethod, BufferConfig>;
   corners: Record<CornerMethod, BufferConfig>;
-  edgeParity: Record<EdgeMethod, EdgeParityConfig>;
+  edgeParity: Record<EdgeMethod, ParitySwapConfig>;
+  cornerParity: Record<CornerMethod, ParitySwapConfig>;
 }
 
 export const METHOD_NAMES: Record<string, string> = { op: "Old Pochmann", m2: "M2", orozco: "Orozco", eka: "Eka", "3style": "3-Style" };
@@ -53,14 +55,19 @@ export function defaultMethodConfig(): MethodConfig {
       eka: { account: false, swap: [s("UF"), s("UR")] },
       "3style": { account: false, swap: [s("UF"), s("UR")] },
     },
+    cornerParity: {
+      op: { account: false, swap: [s("UFR"), s("UBR")] },
+      orozco: { account: false, swap: [s("UFR"), s("UBR")] },
+      "3style": { account: false, swap: [s("UFR"), s("UBR")] },
+    },
   };
 }
 
-/** Error message for an edge-parity swap, or null if it is usable. */
-export function validateParitySwap(swap: [number, number]): string | null {
+/** Error message for a parity swap, or null if it is usable. */
+export function validateParitySwap(swap: [number, number], type: PieceType = "edge"): string | null {
   const [a, b] = swap;
-  if (TYPE_OF[a] !== "edge" || TYPE_OF[b] !== "edge") return "Both stickers must be edges.";
-  if (samePiece(a, b)) return "Pick two different edges.";
+  if (TYPE_OF[a] !== type || TYPE_OF[b] !== type) return `Both stickers must be ${type}s.`;
+  if (samePiece(a, b)) return `Pick two different ${type}s.`;
   return null;
 }
 

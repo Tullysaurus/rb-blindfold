@@ -116,10 +116,10 @@ const BASE_PENALTY: Record<string, number> = { T: 0, Jb: 0.3, Ja: 0.6, Ra: 0.3, 
 const PLLS = ["T", "Jb", "Ja", "Ra", "Rb", "Y", "F", "Na", "Nb"];
 const PARITY_BASES: [string, string][] = [
   ["T", "R U R' U' R' F R2 U' R' U' R U R' F'"],
-  ["Jb", "R U R' F' R U R' U' R' F R2 U' R'"],
+  ["Jb", "R U R' F' R U R' U' R' F R2 U' R' U'"],
   ["Ja", "x R2 F R F' R U2 r' U r U2 x'"],
-  ["Ra", "R U' R' U' R U R D R' U' R D' R' U2 R'"],
-  ["Rb", "R2 F R U R U' R' F' R U2 R' U2 R"],
+  ["Ra", "R U' R' U' R U R D R' U' R D' R' U2 R' U'"],
+  ["Rb", "R2 F R U R U' R' F' R U2 R' U2 R U"],
   ["Y", "F R U' R' U' R U R' F' R U R' U' R' F R F'"],
   ["F", "R' U' F' R U R' U' R' F R2 U' R' U' R U R' U R"],
   ["Na", "R U R' U R U R' F' R U R' U' R' F R2 U' R' U2 R U' R'"],

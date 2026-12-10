@@ -212,64 +212,68 @@ function pieceNeighbors(b: number): number[] {
   return [...same, ...rest];
 }
 
-/** The state with the labels of two edge pieces exchanged: tracing it treats those edges as swapped. */
+/** The state with the labels of two pieces exchanged: tracing it treats those pieces as swapped. */
 export function relabelSwap(state: State, a: number, b: number): State {
   const s = swapPerm(a, b);
   return state.map((label) => s[label]);
 }
 
+/** The parity swap in use for one piece type, if parity is accounted for in that memo. */
+export function paritySwapFor(cfg: MethodConfig, type: PieceType): [number, number] | null {
+  const p = type === "edge" ? cfg.edgeParity?.[cfg.edgeMethod] : cfg.cornerParity?.[cfg.cornerMethod];
+  if (!p?.account || TYPE_OF[p.swap[0]] !== type || TYPE_OF[p.swap[1]] !== type || samePiece(p.swap[0], p.swap[1])) return null;
+  return p.swap;
+}
+
 /**
  * The memo the solver uses: the natural trace, except that with parity accounted for
- * the edges are traced as if the method's two parity edges were swapped.
+ * a piece type is traced as if its method's two parity pieces were swapped.
  */
 export function defaultMemo(state: State, cfg: MethodConfig, breakOrder?: number[]): { edges: number[]; corners: number[] } {
-  const eb = cfg.edges[cfg.edgeMethod].buffer;
-  const cb = cfg.corners[cfg.cornerMethod].buffer;
-  const corners = trace(state, "corner", cb, breakOrder).targets;
-  let edges = trace(state, "edge", eb, breakOrder).targets;
-  const ep = cfg.edgeParity?.[cfg.edgeMethod];
-  if (ep?.account && edges.length % 2 === 1 && !samePiece(ep.swap[0], ep.swap[1])) {
-    edges = trace(relabelSwap(state, ep.swap[0], ep.swap[1]), "edge", eb, breakOrder).targets;
-  }
-  return { edges, corners };
-}
-/** The edge memo with parity accounted for, or null if accounting is off or there is no parity. */
-export function accountedEdgeMemo(state: State, cfg: MethodConfig, breakOrder?: number[]): number[] | null {
-  const ep = cfg.edgeParity?.[cfg.edgeMethod];
-  if (!ep?.account) return null;
-  const eb = cfg.edges[cfg.edgeMethod].buffer;
-  if (trace(state, "edge", eb, breakOrder).targets.length % 2 === 0) return null;
-  return trace(relabelSwap(state, ep.swap[0], ep.swap[1]), "edge", eb, breakOrder).targets;
+  const one = (type: PieceType) => {
+    const b = type === "edge" ? cfg.edges[cfg.edgeMethod].buffer : cfg.corners[cfg.cornerMethod].buffer;
+    const t = trace(state, type, b, breakOrder).targets;
+    const sw = paritySwapFor(cfg, type);
+    return sw && t.length % 2 === 1 ? trace(relabelSwap(state, sw[0], sw[1]), type, b, breakOrder).targets : t;
+  };
+  return { edges: one("edge"), corners: one("corner") };
 }
 
 export interface ParityCase {
-  /** last corner targets that lead to this case */
+  /** last targets (of `type`) that lead to this case; empty when there's a single case */
   targets: number[];
+  type: PieceType | null;
   want: number[];
   key: string;
   /** the generated steps (ignoring custom algs) */
   def: Step[];
 }
 /**
- * Every parity case the current methods can produce with parity accounted for in the edge memo:
- * one per last corner target, merged when several targets need the same alg.
+ * Every parity case the current methods can produce with parity accounted for in the memo.
+ * Edges swapped: one per last corner target. Corners swapped: one per last edge target.
+ * Both: a single case. Cases needing the same alg are merged. Empty if nothing is accounted for.
  */
 export function parityCases(cfg: MethodConfig): ParityCase[] {
+  const eb = cfg.edges[cfg.edgeMethod].buffer;
   const cb = cfg.corners[cfg.cornerMethod].buffer;
-  const ep = cfg.edgeParity[cfg.edgeMethod];
-  const acc: MethodConfig = { ...cfg, edgeParity: { ...cfg.edgeParity, [cfg.edgeMethod]: { ...ep, account: true } } };
+  const es = paritySwapFor(cfg, "edge"), cs = paritySwapFor(cfg, "corner");
+  if (!es && !cs) return [];
   const out = new Map<string, ParityCase>();
-  for (let x = 0; x < 54; x++) {
-    if (TYPE_OF[x] !== "corner" || samePiece(x, cb)) continue;
-    // corners: one swap of the buffer with x; edges: the two parity edges swapped
-    const st = applySwap(applySwap(solved(), cb, x), ep.swap[0], ep.swap[1]);
-    const sol = buildSolution(st, acc, { skipCustomParity: true });
-    const ph = sol.phases.find((p) => p.kind === "parity");
-    if (!ph?.want) continue;
+  const add = (st: State, type: PieceType | null, x: number | null) => {
+    const ph = buildSolution(st, cfg, { skipCustomParity: true }).phases.find((p) => p.kind === "parity");
+    if (!ph?.want) return;
     const key = parityCaseKey(ph.want);
     const c = out.get(key);
-    if (c) c.targets.push(x);
-    else out.set(key, { targets: [x], want: ph.want, key, def: ph.steps });
+    if (c) { if (x !== null) c.targets.push(x); }
+    else out.set(key, { targets: x === null ? [] : [x], type, want: ph.want, key, def: ph.steps });
+  };
+  if (es && cs) {
+    add(applySwap(applySwap(solved(), cs[0], cs[1]), es[0], es[1]), null, null);
+  } else if (es) {
+    // corners: one swap of the buffer with x; edges: the two parity edges swapped
+    for (let x = 0; x < 54; x++) if (TYPE_OF[x] === "corner" && !samePiece(x, cb)) add(applySwap(applySwap(solved(), cb, x), es[0], es[1]), "corner", x);
+  } else if (cs) {
+    for (let x = 0; x < 54; x++) if (TYPE_OF[x] === "edge" && !samePiece(x, eb)) add(applySwap(applySwap(solved(), eb, x), cs[0], cs[1]), "edge", x);
   }
   return [...out.values()];
 }
